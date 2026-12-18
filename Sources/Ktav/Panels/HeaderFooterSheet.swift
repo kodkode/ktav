@@ -83,7 +83,9 @@ final class HeaderFooterSheet: SheetController {
         let fmt = format.stringValue.trimmingCharacters(in: .whitespaces)
         s.pageNumberFormat = fmt.isEmpty ? "{page}" : fmt
         s.differentFirstPage = firstPage.state == .on
-        s.startNumber = max(0, Int(startAt.doubleValue))
+        let number = startAt.doubleValue
+        guard number.isFinite else { return false }
+        s.startNumber = Int(min(1_000_000, max(0, number)))
         apply(s)
         return true
     }

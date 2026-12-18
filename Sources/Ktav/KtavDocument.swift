@@ -46,9 +46,9 @@ enum KtavFileFormat {
         }
     }
 
-    /// Formats where Apple's importer drops parts of files made by other apps (comments, tracked
-    /// changes, Word headers…). RTF/RTFD and plain text round-trip faithfully, as in TextEdit.
-    var isLossyForForeignFiles: Bool {
+    /// Formats where import/export can drop content (comments, tracked changes, Word headers…).
+    /// RTF/RTFD and plain text retain the existing TextEdit-style handling.
+    var requiresOverwriteApproval: Bool {
         switch self {
         case .docx, .doc, .odt, .html: return true
         case .rtf, .rtfd, .txt: return false
@@ -57,8 +57,8 @@ enum KtavFileFormat {
 }
 
 /// Header/footer settings are also stored in an extended attribute on the file, so formats that
-/// can't hold them (RTF, ODT…) keep them too. The attribute doubles as a "written by Ktav"
-/// marker. Flags in the name (see <sys/xattr_flags.h>): C = depends on the contents, so a
+/// can't hold them (RTF, ODT…) keep them too. This metadata is not trusted as proof of origin.
+/// Flags in the name (see <sys/xattr_flags.h>): C = depends on the contents, so a
 /// safe-save never copies the old value onto the new file; S = synced by iCloud Drive.
 enum HeaderFooterStore {
     static let attributeName = "app.ktav.header-footer#CS"
@@ -89,7 +89,7 @@ enum HeaderFooterStore {
                 getxattr(path, name, buf.baseAddress, size, 0, 0)
             }
             guard read == size else { return nil }
-            return try? JSONDecoder().decode(HeaderFooterSettings.self, from: data)
+            return (try? JSONDecoder().decode(HeaderFooterSettings.self, from: data))?.validatedForDocument
         }
     }
 }
@@ -125,7 +125,7 @@ final class KtavDocument: NSDocument {
     private(set) var bodyFontSize = KtavSettings.shared.defaultFontSize
 
     // Data safety for files made by other apps (see checkAutosavingSafety()).
-    private(set) var isForeignFile = false
+    private(set) var protectsOriginal = false
     private var lossDetails = ""
     fileprivate var allowsLossyOverwrite = false
     /// Encoding of an opened plain-text or HTML file, written back unchanged.
@@ -174,6 +174,7 @@ final class KtavDocument: NSDocument {
         let format = KtavFileFormat.from(typeName: typeName, url: url)
         var options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: format.documentType]
         var docxInfo: DocxInfo?
+        var validatedArchive: Data?
 
         switch format {
         case .txt, .html:
@@ -182,14 +183,34 @@ final class KtavDocument: NSDocument {
             if let raw = try? Data(contentsOf: url), String(data: raw, encoding: .utf8) != nil {
                 options[.characterEncoding] = String.Encoding.utf8.rawValue
             }
-        case .docx:
-            if let raw = try? Data(contentsOf: url) { docxInfo = DocxInspector.inspect(raw) }
+        case .docx, .odt:
+            // Read a bounded snapshot and validate every entry before invoking AppKit. Passing
+            // those same bytes to AppKit also prevents a second, unchecked read of the URL.
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            var raw = Data()
+            while raw.count <= ZipReader.maximumArchiveSize {
+                let count = min(1024 * 1024, ZipReader.maximumArchiveSize + 1 - raw.count)
+                guard let chunk = try handle.read(upToCount: count), !chunk.isEmpty else { break }
+                raw.append(chunk)
+            }
+            guard let zip = ZipReader(data: raw), zip.validateAllEntries() else {
+                throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
+                              userInfo: [NSURLErrorKey: url, NSLocalizedDescriptionKey: L("This document is damaged, unsupported, or exceeds the safe size limit.")])
+            }
+            if format == .docx { docxInfo = DocxInspector.inspect(zip) }
+            validatedArchive = raw
         default:
             break
         }
 
         var attributes: NSDictionary?
-        let loaded = try NSAttributedString(url: url, options: options, documentAttributes: &attributes)
+        let loaded: NSAttributedString
+        if let validatedArchive {
+            loaded = try NSAttributedString(data: validatedArchive, options: options, documentAttributes: &attributes)
+        } else {
+            loaded = try NSAttributedString(url: url, options: options, documentAttributes: &attributes)
+        }
         let attrs = attributes as? [NSAttributedString.DocumentAttributeKey: Any] ?? [:]
 
         let storedSettings = HeaderFooterStore.load(from: url)
@@ -205,7 +226,9 @@ final class KtavDocument: NSDocument {
         if format != .txt {
             if let v = attrs[.paperSize] as? NSValue {
                 let s = v.sizeValue
-                if s.width > 100 && s.height > 100 { g.width = Double(s.width); g.height = Double(s.height) }
+                if s.width.isFinite, s.height.isFinite, (100...14_400).contains(s.width), (100...14_400).contains(s.height) {
+                    g.width = Double(s.width); g.height = Double(s.height)
+                }
             }
             func margin(_ k: NSAttributedString.DocumentAttributeKey) -> Double? {
                 guard let n = attrs[k] as? NSNumber, n.doubleValue >= 0, n.doubleValue < 400 else { return nil }
@@ -219,9 +242,9 @@ final class KtavDocument: NSDocument {
         geometry = g
         headerFooter = docxInfo?.headerFooter ?? storedSettings ?? HeaderFooterSettings()
 
-        // Was the file last written by Ktav? (.docx: docProps/app.xml; other formats: our xattr.)
-        let writtenByKtav = format == .docx ? (docxInfo?.writtenByKtav ?? false) : storedSettings != nil
-        isForeignFile = format.isLossyForForeignFiles && !writtenByKtav
+        // A document's application name and extended attributes are editable metadata, not
+        // proof that the importer can preserve its contents. Always protect an opened original.
+        protectsOriginal = format.requiresOverwriteApproval
         allowsLossyOverwrite = false
         lossDetails = Self.describeLoss(features: docxInfo?.features ?? [])
 
@@ -232,10 +255,10 @@ final class KtavDocument: NSDocument {
 
     static func describeLoss(features: [DocxFeature]) -> String {
         guard !features.isEmpty else {
-            return L("It was created by another app, and saving it in Ktav may change some of its formatting.")
+            return L("Saving this document in Ktav may change some of its formatting.")
         }
         let list = features.map { L($0.englishName) }.joined(separator: L(", "))
-        return String(format: L("It was created by another app. Saving it in Ktav will remove: %@."), list)
+        return String(format: L("Saving this document in Ktav may remove: %@."), list)
     }
 
     /// Imported text gets sensible defaults: plain text receives the default font and paragraph
@@ -270,14 +293,14 @@ final class KtavDocument: NSDocument {
 
     // MARK: - Data safety
 
-    /// Error offered when a file made by another app is about to be overwritten.
+    /// Error offered when a potentially lossy existing file is about to be overwritten.
     func lossyEditError() -> KtavLossyEditError? {
-        guard isForeignFile, !allowsLossyOverwrite, fileURL != nil else { return nil }
+        guard protectsOriginal, !allowsLossyOverwrite, fileURL != nil else { return nil }
         return KtavLossyEditError(document: self, details: lossDetails)
     }
 
     /// NSDocument calls this when the user first edits the document and before autosaving in
-    /// place. For a file made by another app we ask first (Duplicate / Cancel / Overwrite), as
+    /// place. For a potentially lossy existing file we ask first (Duplicate / Cancel / Overwrite), as
     /// TextEdit does, instead of silently replacing it with what Ktav could import.
     override func checkAutosavingSafety() throws {
         try super.checkAutosavingSafety()
@@ -291,12 +314,17 @@ final class KtavDocument: NSDocument {
         for case let wc as DocumentWindowController in windowControllers {
             for tv in wc.engine.textViews { tv.breakUndoCoalescing() }
         }
-        if saveOperation == .saveOperation, url.standardizedFileURL == fileURL?.standardizedFileURL,
-           let error = lossyEditError() {
+        if url.standardizedFileURL == fileURL?.standardizedFileURL, let error = lossyEditError() {
             completionHandler(error)
             return
         }
-        super.save(to: url, ofType: typeName, for: saveOperation, completionHandler: completionHandler)
+        super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            // Only clear the protection after NSDocument has successfully committed the save.
+            if error == nil, saveOperation != .saveToOperation, saveOperation != .autosaveElsewhereOperation {
+                self?.protectsOriginal = false
+            }
+            completionHandler(error)
+        }
     }
 
     fileprivate func duplicateForLossyEdit() {
@@ -342,18 +370,26 @@ final class KtavDocument: NSDocument {
             model.title = url.deletingPathExtension().lastPathComponent
             let author = NSFullUserName()
             model.author = author.isEmpty ? nil : author
-            try DocxWriter().write(model).write(to: url, options: .atomic)
+            let data = DocxWriter().write(model)
+            try Self.checkWritableArchive(data, url: url)
+            try data.write(to: url, options: .atomic)
         case .rtfd:
             let wrapper = try snapshot.fileWrapper(from: range, documentAttributes: documentAttributes(for: format))
             try wrapper.write(to: url, options: .atomic, originalContentsURL: nil)
         default:
             let data = try snapshot.data(from: range, documentAttributes: documentAttributes(for: format))
+            if format == .odt { try Self.checkWritableArchive(data, url: url) }
             try data.write(to: url, options: .atomic)
         }
-        // Always written: it also marks the file as "written by Ktav".
+        // Retain header/footer settings in formats without native support.
         HeaderFooterStore.save(headerFooter, to: url)
-        if saveOperation != .saveToOperation && saveOperation != .autosaveElsewhereOperation {
-            isForeignFile = false
+    }
+
+    /// Do not replace an original with an archive that Ktav would refuse to reopen.
+    private static func checkWritableArchive(_ data: Data, url: URL) throws {
+        guard let archive = ZipReader(data: data), archive.validateAllEntries() else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError,
+                          userInfo: [NSURLErrorKey: url, NSLocalizedDescriptionKey: L("The document could not be safely saved within the supported archive limits.")])
         }
     }
 
@@ -427,7 +463,7 @@ final class KtavDocument: NSDocument {
 }
 
 /// "Are you sure you want to modify the document in place?" — offered before Ktav overwrites a
-/// file made by another app. Duplicate moves the edit into an untitled copy (NSDocument then
+/// potentially lossy existing file. Duplicate moves the edit into an untitled copy (NSDocument then
 /// undoes it in the original); Cancel undoes it; Overwrite allows saving in place from now on.
 struct KtavLossyEditError: LocalizedError, RecoverableError {
     weak var document: KtavDocument?

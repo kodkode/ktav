@@ -45,16 +45,19 @@ public struct DocxInfo: Equatable, Sendable {
     /// Things the file contains that Ktav's import would drop.
     public var features: [DocxFeature] = []
 
-    /// The file was last saved by Ktav, so opening and saving it loses nothing.
-    public var writtenByKtav: Bool { application?.hasPrefix("Ktav") ?? false }
+    /// Informational only: document metadata is not proof of origin or lossless import.
+    public var writtenByKtav: Bool { application == "Ktav" }
 }
 
 public enum DocxInspector {
 
     public static func inspect(_ data: Data) -> DocxInfo? {
-        guard let zip = ZipReader(data: data), let documentData = zip.contents(of: "word/document.xml") else {
-            return nil
-        }
+        guard let zip = ZipReader(data: data) else { return nil }
+        return inspect(zip)
+    }
+
+    public static func inspect(_ zip: ZipReader) -> DocxInfo? {
+        guard let documentData = zip.contents(of: "word/document.xml") else { return nil }
         let doc = String(decoding: documentData, as: UTF8.self)
         var info = DocxInfo()
         info.features = features(in: doc, zip: zip)
@@ -65,7 +68,7 @@ public enum DocxInspector {
         if let custom = zip.contents(of: "docProps/custom.xml"),
            let json = PropertiesParser.parse(custom).properties[DocxWriter.headerFooterProperty],
            let settings = try? JSONDecoder().decode(HeaderFooterSettings.self, from: Data(json.utf8)) {
-            info.headerFooter = settings
+            info.headerFooter = settings.validatedForDocument
         }
         if let styles = zip.contents(of: "word/styles.xml") {
             let defaults = defaultFont(inStyles: String(decoding: styles, as: UTF8.self))
@@ -113,7 +116,10 @@ public enum DocxInspector {
             return String(tag[a.upperBound..<q.lowerBound])
         }
         let family = attribute("w:rFonts", "w:ascii") ?? attribute("w:rFonts", "w:cs")
-        let size = attribute("w:sz", "w:val").flatMap(Double.init).map { $0 / 2 }
+        let size = attribute("w:sz", "w:val").flatMap(Double.init).flatMap { value -> Double? in
+            guard value.isFinite, (2...3276).contains(value) else { return nil }
+            return value / 2
+        }
         return (family, size)
     }
 }
@@ -127,9 +133,16 @@ final class PropertiesParser: NSObject, XMLParserDelegate {
 
     static func parse(_ data: Data) -> PropertiesParser {
         let delegate = PropertiesParser()
+        // Metadata parts should be small and must not define entities. Decode solely to
+        // detect DTD declarations in UTF-8 or UTF-16 before passing XML to Foundation.
+        guard data.count <= 1024 * 1024 else { return delegate }
+        let encodings: [String.Encoding] = [.utf8, .utf16LittleEndian, .utf16BigEndian]
+        guard !encodings.contains(where: { String(data: data, encoding: $0)?.contains("<!DOCTYPE") == true }) else { return delegate }
         let parser = XMLParser(data: data)
         parser.delegate = delegate
-        _ = parser.parse()
+        parser.shouldResolveExternalEntities = false
+        parser.externalEntityResolvingPolicy = .never
+        guard parser.parse() else { return PropertiesParser() }
         return delegate
     }
 

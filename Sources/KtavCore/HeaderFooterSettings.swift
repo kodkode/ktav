@@ -28,6 +28,15 @@ public struct HeaderFooterSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// Bound values from external document metadata before display or export.
+    public var validatedForDocument: Self {
+        var safe = self
+        safe.startNumber = min(1_000_000, max(0, startNumber))
+        safe.headerAlignment = max(0, min(2, headerAlignment))
+        safe.footerAlignment = max(0, min(2, footerAlignment))
+        return safe
+    }
+
     public var isEmpty: Bool {
         headerText.isEmpty && footerText.isEmpty && pageNumberPosition == .none
     }
@@ -47,7 +56,8 @@ public struct HeaderFooterSettings: Codable, Equatable, Sendable {
     public func slots(header: Bool, pageIndex: Int, pageCount: Int) -> [String] {
         var slots = ["", "", ""]
         if differentFirstPage && pageIndex == 0 { return slots }
-        let pageNumber = startNumber + pageIndex
+        let (number, overflow) = validatedForDocument.startNumber.addingReportingOverflow(max(0, pageIndex))
+        let pageNumber = overflow ? Int.max : number
         let total = pageCount   // the number of pages, like Word's NUMPAGES field
         let text = header ? headerText : footerText
         let align = header ? headerAlignment : footerAlignment

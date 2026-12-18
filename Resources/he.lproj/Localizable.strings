@@ -148,8 +148,8 @@
 "Insert today's Hebrew date" = "הוסף את התאריך העברי של היום";
 "Insert today's date" = "הוסף את תאריך היום";
 "Interface language:" = "שפת ממשק:";
-"It was created by another app, and saving it in Ktav may change some of its formatting." = "המסמך נוצר ביישום אחר, ושמירתו ב״כתב״ עלולה לשנות חלק מהעיצוב שלו.";
-"It was created by another app. Saving it in Ktav will remove: %@." = "המסמך נוצר ביישום אחר. שמירתו ב״כתב״ תסיר: %@.";
+"Saving this document in Ktav may change some of its formatting." = "שמירת המסמך ב״כתב״ עלולה לשנות חלק מהעיצוב שלו.";
+"Saving this document in Ktav may remove: %@." = "שמירת המסמך ב״כתב״ עלולה להסיר: %@.";
 "Italic" = "נטוי";
 "Jump to Selection" = "קפוץ לבחירה";
 "Justify" = "יישור לשני הצדדים";
@@ -364,3 +364,6 @@
 "shapes and charts" = "צורות ותרשימים";
 "text boxes" = "תיבות טקסט";
 "tracked changes" = "מעקב שינויים";
+
+"This document is damaged, unsupported, or exceeds the safe size limit." = "המסמך פגום, אינו נתמך או חורג ממגבלת הגודל הבטוחה.";
+"The document could not be safely saved within the supported archive limits." = "לא ניתן לשמור את המסמך בבטחה במסגרת מגבלות הקובץ הנתמכות.";

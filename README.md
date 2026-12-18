@@ -125,16 +125,18 @@ with Microsoft Word.
   Spelling, choose *Automatic by Language*, and make sure Hebrew is available there.
 - **Smart quotes are off by default**, so `"` and `'` don't get replaced, which matters when you
   type ״ and ׳ substitutes. You can turn them on in Settings.
-- **Files made by other apps are protected.** Opening a `.docx`, `.doc`, `.odt` or web page that
+- **Existing documents are protected.** Opening a `.docx`, `.doc`, `.odt` or web page that
   another app created uses Apple's importer. It keeps text, fonts, colours, paragraph formatting and
   direction, lists, simple tables and images, and drops comments, tracked changes, footnotes, text
   boxes, shapes and Word's own headers and footers. So the first time you edit such a file, Ktav
-  asks before touching the original, the way TextEdit does, and lists what would be lost:
+  asks before touching the original, the way TextEdit does, and lists features that may be lost:
   - **Duplicate** puts your edit into a copy and leaves the original unchanged.
   - **Cancel** undoes the edit.
   - **Overwrite** lets Ktav save over the original.
 
-  Files that Ktav saved itself don't ask.
+  DOCX and ODT archives are checked before import (256 MiB compressed, 128 MiB per entry, 512 MiB total expanded, 16,384 entries; encrypted and ZIP64 packages are not supported).
+
+  All existing documents in these formats ask on the first edit after opening, even if Ktav saved them previously. The application name in a document is not proof of lossless import.
 - **Headers, footers and page numbers you make in Ktav** are written into the `.docx` as real Word
   headers and footers, and Ktav's own settings travel inside the file too, so they come back when
   you open it on your other Mac or from an email.

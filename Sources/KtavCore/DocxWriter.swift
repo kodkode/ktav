@@ -101,9 +101,15 @@ public struct DocxWriter {
         return out
     }
 
-    static func tw(_ points: Double) -> Int { Int((points * 20).rounded()) }
-    static func halfPoints(_ points: Double) -> Int { max(2, Int((points * 2).rounded())) }
-    static func emu(_ points: Double) -> Int { Int((points * 12700).rounded()) }
+    // AppKit can supply numeric attributes from imported documents. Bound conversions before
+    // converting to Int; non-finite or wildly out-of-range values must never trap during save.
+    private static func boundedInteger(_ value: Double, min lower: Int, max upper: Int, fallback: Int) -> Int {
+        guard value.isFinite else { return fallback }
+        return Int(Swift.max(Double(lower), Swift.min(Double(upper), value.rounded())))
+    }
+    static func tw(_ points: Double) -> Int { boundedInteger(points * 20, min: -288_000, max: 288_000, fallback: 0) }
+    static func halfPoints(_ points: Double) -> Int { boundedInteger(points * 2, min: 2, max: 3276, fallback: 24) }
+    static func emu(_ points: Double) -> Int { boundedInteger(points * 12700, min: 1, max: 182_880_000, fallback: 1) }
 
     // MARK: - document.xml
 
@@ -172,7 +178,7 @@ public struct DocxWriter {
             }.joined() + "</w:tabs>"
         }
         if p.isRTL { x += "<w:bidi/>" }
-        let line = Int((240 * (p.lineHeightMultiple > 0 ? p.lineHeightMultiple : 1)).rounded())
+        let line = Self.boundedInteger(240 * (p.lineHeightMultiple > 0 ? p.lineHeightMultiple : 1), min: 1, max: 31680, fallback: 240)
         x += "<w:spacing w:before=\"\(Self.tw(p.spaceBefore))\" w:after=\"\(Self.tw(p.spaceAfter))\" w:line=\"\(line)\" w:lineRule=\"auto\"/>"
         if p.startIndent != 0 || p.endIndent != 0 || p.firstLineIndent != 0 {
             var ind = "<w:ind w:left=\"\(Self.tw(p.startIndent))\" w:right=\"\(Self.tw(p.endIndent))\""
