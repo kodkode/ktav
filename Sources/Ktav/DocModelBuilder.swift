@@ -20,7 +20,7 @@ enum DocModelBuilder {
         var lastWasTableCell = false
 
         func flushTable() {
-            if let t = table { model.blocks.append(.table(t.make())) }
+            if let t = table { model.blocks.append(.table(t.make(contentWidth: contentWidth))) }
             table = nil
         }
 
@@ -81,12 +81,36 @@ enum DocModelBuilder {
         let ns = text.string as NSString
         let plain = ns.substring(with: range)
         var p = DocParagraph()
+        var textRange = range
+        // Only interpret the literal tab-marker-tab form when the paragraph has the list
+        // layout Ktav uses (or AppKit identifies it as a list). A normal tabular paragraph
+        // beginning with a number must not silently lose text.
+        let listLayout = ps.map { $0.headIndent > $0.firstLineHeadIndent && $0.tabStops.count >= 2 } ?? false
+        if let parsed = ListMarker.parse(plain), parsed.index <= 1_000_000,
+           listLayout || !(ps?.textLists.isEmpty ?? true) {
+            let marker = String(plain.dropFirst().prefix(while: { $0 != "\t" }))
+            p.listItem = DocListItem(kind: parsed.kind, index: parsed.index, bullet: marker)
+            textRange = NSRange(location: range.location + parsed.prefixUTF16Length, length: range.length - parsed.prefixUTF16Length)
+        } else if let list = ps?.textLists.last, range.length > 0 {
+            // AppKit stores modern list markers out of band (including pasted/picked lists).
+            // Keep their visible markers when the format isn't supported natively by Ktav.
+            let itemNumber = text.itemNumber(in: list, at: range.location)
+            let index = itemNumber > 0 ? itemNumber : max(1, list.startingItemNumber)
+            let marker = list.marker(forItemNumber: index)
+            if ps?.textLists.count == 1, let parsed = ListMarker.parse("\t" + marker + "\t"), parsed.index <= 1_000_000 {
+                p.listItem = DocListItem(kind: parsed.kind, index: parsed.index, bullet: marker)
+            } else if !marker.isEmpty {
+                var run = DocRun("\t" + marker + "\t")
+                apply(text.attributes(at: range.location, effectiveRange: nil), to: &run)
+                p.runs.append(run)
+            }
+        }
 
         switch ps?.baseWritingDirection ?? .natural {
         case .rightToLeft: p.isRTL = true
         case .leftToRight: p.isRTL = false
         default:
-            switch BidiDetector.firstStrongDirection(plain) {
+            switch BidiDetector.firstStrongDirection(ns.substring(with: textRange)) {
             case .rightToLeft: p.isRTL = true
             case .leftToRight: p.isRTL = false
             case .neutral: p.isRTL = NSParagraphStyle.defaultWritingDirection(forLanguage: nil) == .rightToLeft
@@ -139,7 +163,7 @@ enum DocModelBuilder {
             p.styleId = sid
         }
 
-        text.enumerateAttributes(in: range, options: []) { attrs, r, _ in
+        text.enumerateAttributes(in: textRange, options: []) { attrs, r, _ in
             if let attachment = attrs[.attachment] as? NSTextAttachment {
                 if let img = image(from: attachment, maxWidth: contentWidth) {
                     var run = DocRun(image: img)
@@ -172,8 +196,8 @@ enum DocModelBuilder {
         }
         if let u = attrs[.underlineStyle] as? Int, u != 0 { run.underline = true }
         if let s = attrs[.strikethroughStyle] as? Int, s != 0 { run.strikethrough = true }
-        if let c = attrs[.foregroundColor] as? NSColor, let hex = c.hexString,
-           let rgb = HexColor(hex: hex), !rgb.isNearBlack {
+        if let c = attrs[.foregroundColor] as? NSColor, let hex = c.hexString {
+            // Explicit black matters when a heading style supplies a different color.
             run.colorHex = hex
         }
         if let c = attrs[.backgroundColor] as? NSColor, let hex = c.hexString,
@@ -294,7 +318,7 @@ final class TableAccumulator {
         }
     }
 
-    func make() -> DocTable {
+    func make(contentWidth: Double) -> DocTable {
         let docCells = cells.map { entry -> DocTableCell in
             var c = DocTableCell(row: entry.block.startingRow, column: entry.block.startingColumn,
                                  rowSpan: entry.block.rowSpan, columnSpan: entry.block.columnSpan,
@@ -305,6 +329,18 @@ final class TableAccumulator {
             return c
         }
         // Column order is kept left-to-right, matching how AppKit lays the table out on screen.
-        return DocTable(numberOfColumns: max(1, table.numberOfColumns), cells: docCells, isRTL: false)
+        var result = DocTable(numberOfColumns: max(1, table.numberOfColumns), cells: docCells, isRTL: false)
+        // Prefer actual cell widths over an equal-width grid. Merged cells cannot
+        // individually identify column sizes; use unmerged cells in another row.
+        var widths = Array(repeating: 0.0, count: result.numberOfColumns)
+        for entry in cells where entry.block.columnSpan == 1 {
+            let col = entry.block.startingColumn
+            guard widths.indices.contains(col) else { continue }
+            let value = Double(entry.block.value(for: .width))
+            let points = entry.block.valueType(for: .width) == .percentageValueType ? contentWidth * value / 100 : value
+            if points.isFinite, points > 0 { widths[col] = max(widths[col], points) }
+        }
+        if widths.allSatisfy({ $0 > 0 }) { result.columnWeights = widths }
+        return result
     }
 }

@@ -140,7 +140,15 @@ with Microsoft Word.
 - **Headers, footers and page numbers you make in Ktav** are written into the `.docx` as real Word
   headers and footers, and Ktav's own settings travel inside the file too, so they come back when
   you open it on your other Mac or from an email.
+- **Lists in DOCX**: bullets, decimal numbering and Hebrew numerals use real Word numbering
+  definitions, not typed-out markers. Ktav restores supported single-level definitions when their
+  paragraph text can be matched reliably. Complex/multilevel numbering and other marker
+  formats may still change on import.
 - **Tables** are laid out with columns left-to-right in Ktav (other apps may mirror them in Hebrew documents).
+  Relative column widths are preserved for simple DOCX tables when the imported table grid matches.
+  Nested tables, exact table sizing and complex formatting are not guaranteed.
+- Some DOCX hyperlinks may lose their targets in the system importer; Ktav exports links with
+  their targets when they exist in the editor.
 
 ## Troubleshooting
 
@@ -161,6 +169,7 @@ Package.swift              Swift package (macOS 13+): KtavCore library, Ktav app
 Sources/KtavCore/          Platform-independent logic, unit-tested
   BidiDetector.swift         paragraph direction (UBA P2/P3), Hebrew/English run splitting
   DocxWriter.swift           Office Open XML writer (Hebrew complex-script aware)
+  DocxNumbering.swift        native numbering and simple table grid metadata
   DocxInspector.swift        looks inside a .docx: last app, Ktav settings, features Ktav can't keep
   ZipWriter.swift            minimal ZIP container writer + CRC-32
   ZipReader.swift            defensive ZIP reader (stored + DEFLATE)
@@ -183,6 +192,7 @@ Sources/Ktav/              AppKit application
   DocumentWindowController   window, zoom, view modes, page setup
   RibbonView / StatusBarView ribbon and status bar
   DocModelBuilder.swift      NSAttributedString → DocModel for the DOCX writer
+  DocxListImport.swift       restores supported DOCX list markers and table grid widths
   MainMenu.swift             menu bar
   Panels/                    page setup, header & footer, table, special characters, settings
 Resources/                 Info.plist, en/he localisations, app icon
@@ -190,7 +200,7 @@ scripts/build.sh           builds and installs Ktav.app
 scripts/check_localization.py  verifies every UI string is translated
 ```
 
-Run the unit tests with `swift test`. The DOCX output is validated against the ECMA-376 schemas
+Run the unit and macOS editor round-trip tests with `swift test`. The DOCX output is validated against the ECMA-376 schemas
 and rendered with LibreOffice during development. The app has been compiled against Apple's real
 macOS 14.5 and 15.5 SDKs (Swift 5.10 and 6.1, Apple Silicon and Intel) without errors or warnings.
 

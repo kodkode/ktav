@@ -38,8 +38,8 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | Custom/modified styles, style sets | ✅ | ❌ | |
 | Format Painter | ✅ | 🟡 | Copy/Paste Style (⌥⌘C / ⌥⌘V) and Copy/Paste Paragraph Format |
 | Clear formatting | ✅ | ✅ | |
-| Bulleted & numbered lists | ✅ | ✅ | Return continues the list and renumbers the items below, Return on an empty item ends it, Backspace removes the marker |
-| Multilevel lists | ✅ | 🟡 | Indent levels via List Options… panel |
+| Bulleted & numbered lists | ✅ | ✅ | Return continues the list and renumbers items below; native single-level decimal, Hebrew and bullet numbering in DOCX |
+| Multilevel lists | ✅ | 🟡 | Indent levels via List Options… panel; native multilevel DOCX numbering is not preserved |
 | Find & Replace (incl. regex/wildcards) | ✅ | ✅ | macOS find bar: case, whole word, regular expressions |
 | Undo/redo | ✅ | ✅ | Unlimited |
 | Autocorrect / text replacement | ✅ | ✅ | macOS text replacements |
@@ -70,9 +70,9 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 
 | Feature | Word | Ktav | Notes |
 |---|---|---|---|
-| Tables | ✅ | 🟡 | Insert any rows × columns; borders, colours and cell sizes via Table Options; no formulas, sorting or table styles |
+| Tables | ✅ | 🟡 | Insert rows × columns; relative column widths preserved for simple DOCX tables; no formulas, sorting or table styles |
 | Pictures | ✅ | ✅ | Insert, paste, drag and drop; scaled to page width |
-| Hyperlinks | ✅ | ✅ | ⌘K |
+| Hyperlinks | ✅ | 🟡 | ⌘K; DOCX export stores the URL, but system import can lose hyperlink targets |
 | Date | ✅ | ✅ | Gregorian date and **Hebrew calendar date** (e.g. כ׳ בחשון ה׳תשפ״ז) |
 | Symbols | ✅ | ✅ | Niqqud palette, Hebrew punctuation, RLM/LRM marks, plus the macOS emoji & symbols viewer |
 | Shapes, SmartArt, charts, text boxes, WordArt | ✅ | ❌ | |

@@ -16,5 +16,6 @@ let package = Package(
         // The AppKit application.
         .executableTarget(name: "Ktav", dependencies: ["KtavCore"], path: "Sources/Ktav"),
         .testTarget(name: "KtavCoreTests", dependencies: ["KtavCore"], path: "Tests/KtavCoreTests"),
+        .testTarget(name: "KtavEditorTests", dependencies: ["Ktav", "KtavCore"], path: "Tests/KtavEditorTests"),
     ]
 )

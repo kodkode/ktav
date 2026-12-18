@@ -174,6 +174,8 @@ final class KtavDocument: NSDocument {
         let format = KtavFileFormat.from(typeName: typeName, url: url)
         var options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: format.documentType]
         var docxInfo: DocxInfo?
+        var numbering: [DocxNumberingReader.Paragraph]?
+        var tableGrids: [[Double]]?
         var validatedArchive: Data?
 
         switch format {
@@ -198,7 +200,11 @@ final class KtavDocument: NSDocument {
                 throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadCorruptFileError,
                               userInfo: [NSURLErrorKey: url, NSLocalizedDescriptionKey: L("This document is damaged, unsupported, or exceeds the safe size limit.")])
             }
-            if format == .docx { docxInfo = DocxInspector.inspect(zip) }
+            if format == .docx {
+                docxInfo = DocxInspector.inspect(zip)
+                numbering = DocxNumberingReader.read(zip)
+                tableGrids = DocxNumberingReader.readTableGrids(zip)
+            }
             validatedArchive = raw
         default:
             break
@@ -248,7 +254,9 @@ final class KtavDocument: NSDocument {
         allowsLossyOverwrite = false
         lossDetails = Self.describeLoss(features: docxInfo?.features ?? [])
 
-        textStorage.setAttributedString(Self.normalizeImported(loaded, format: format))
+        let normalized = Self.normalizeImported(loaded, format: format)
+        if let tableGrids { DocxListImport.restoreTableGrids(in: normalized, grids: tableGrids) }
+        textStorage.setAttributedString(numbering.map { DocxListImport.restore(in: normalized, paragraphs: $0) } ?? normalized)
         undoManager?.removeAllActions()
         for case let wc as DocumentWindowController in windowControllers { wc.refreshAll() }
     }

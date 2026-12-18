@@ -38,6 +38,7 @@ public struct DocParagraph: Equatable, Sendable {
     public var endIndent: Double = 0
     public var firstLineIndent: Double = 0      // relative to startIndent; negative = hanging
     public var styleId: String?                 // "Heading1" …
+    public var listItem: DocListItem?            // semantic numbering; marker is not part of runs
     public var tabStops: [DocTabStop] = []      // positions from the start margin
 
     public init(runs: [DocRun] = [], isRTL: Bool = false) {
@@ -47,6 +48,23 @@ public struct DocParagraph: Equatable, Sendable {
     public var plainText: String {
         runs.map { if case .text(let t) = $0.content { return t } else { return "" } }.joined()
     }
+}
+
+/// A single-level Word list item. Ktav displays literal markers in the editor, but exports
+/// actual numbering definitions and paragraph references rather than storing marker text.
+public struct DocListItem: Equatable, Sendable {
+    public let kind: ListKind
+    public let index: Int
+    public let bullet: String
+
+    public init(kind: ListKind, index: Int = 1, bullet: String = "•") {
+        self.kind = kind
+        self.index = max(1, min(1_000_000, index))
+        self.bullet = ["•", "◦", "▪", "–", "-"].contains(bullet) ? bullet : "•"
+    }
+
+    public var marker: String { kind == .bullet ? bullet : kind.marker(forItem: index) }
+    public var prefix: String { "\t" + marker + "\t" }
 }
 
 /// A tab stop. Positions are in points from the paragraph's start margin; alignment is logical.
@@ -116,6 +134,8 @@ public struct DocTable: Equatable, Sendable {
     public var cells: [DocTableCell]
     public var isRTL = false            // column order right-to-left (Word "bidiVisual")
     public var bordered = true
+    /// Relative widths, one positive weight per grid column. Empty means equal widths.
+    public var columnWeights: [Double] = []
     public init(numberOfColumns: Int, cells: [DocTableCell], isRTL: Bool = false) {
         self.numberOfColumns = numberOfColumns; self.cells = cells; self.isRTL = isRTL
     }
