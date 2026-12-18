@@ -1,0 +1,11 @@
+/* Localised bundle and document-type names (Hebrew) */
+"CFBundleName" = "כתב";
+"CFBundleDisplayName" = "כתב";
+"NSHumanReadableCopyright" = "כתב — חופשי ופתוח. Word הוא סימן מסחרי של Microsoft Corporation; כתב אינו קשור ל-Microsoft.";
+"Word Document" = "מסמך Word";
+"Word 97-2004 Document" = "מסמך Word 97-2004";
+"OpenDocument Text" = "טקסט OpenDocument";
+"Rich Text Document" = "מסמך RTF";
+"Rich Text Document with Attachments" = "מסמך RTF עם קבצים מצורפים";
+"Web Page" = "דף אינטרנט";
+"Plain Text" = "טקסט פשוט";
