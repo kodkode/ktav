@@ -205,6 +205,17 @@ enum MainMenu {
             }
             add(styles, L(s.name), #selector(EditorTextView.applyStyleFromSender(_:)), keyEq, [.command, .option], tag: i, represented: s.id)
         }
+        styles.addItem(.separator())
+        let save = submenu(styles, L("Save Character Style"))
+        let apply = submenu(styles, L("Apply Character Style"))
+        for (index, title) in [L("Style 1"), L("Style 2"), L("Style 3")].enumerated() {
+            add(save, title, #selector(EditorTextView.saveCharacterStyle(_:)), tag: index)
+            add(apply, title, #selector(EditorTextView.applyCharacterStyle(_:)), tag: index)
+        }
+        let picture = submenu(m, L("Position Image"))
+        for (index, title) in [L("Align Left"), L("Center"), L("Align Right")].enumerated() {
+            add(picture, title, #selector(EditorTextView.positionImage(_:)), tag: index)
+        }
         add(m, L("Clear Formatting"), #selector(EditorTextView.clearFormatting(_:)))
         m.addItem(.separator())
 
@@ -242,7 +253,8 @@ enum MainMenu {
         let edits: [(String, EditorTextView.TableEdit)] = [
             (L("Insert Row Below"), .rowBelow), (L("Insert Column After"), .columnAfter),
             (L("Widen Column"), .wider), (L("Narrow Column"), .narrower),
-            (L("Distribute Columns Evenly"), .distribute)
+            (L("Distribute Columns Evenly"), .distribute),
+            (L("Delete Row"), .deleteRow), (L("Delete Column"), .deleteColumn)
         ]
         for (title, action) in edits {
             add(table, title, #selector(EditorTextView.editTable(_:)), tag: action.rawValue)

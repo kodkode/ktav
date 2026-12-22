@@ -156,6 +156,9 @@ with Microsoft Word.
   Decrease Indent (⌘[). Each level has its own counter. Ktav supports up to nine DOCX levels
   for decimal, Hebrew and bullet lists. Compound labels such as 1.2.3, custom restart rules
   and mixed numbering formats may change on import.
+- **Format → Styles → Save Character Style** stores the font, text color, highlight, underline and strikethrough in one of three slots on this Mac. Use **Apply Character Style** to reuse it. DOCX files carry the formatting as direct formatting.
+- **Format → Position Image** places a selected inline image on its own paragraph aligned left, center or right. This works outside lists and tables. Floating images and text wrapping are unsupported.
+- **Format → Edit Table → Delete Row / Delete Column** removes the current row or column including its contents. Undo with ⌘Z. The final row and column are protected.
 - **Edit Table** in the Format menu adds a row below the current cell or a column after it.
   The **Table** tab appears when the cursor enters a cell. Tab moves forward and Shift-Tab
   moves back. Tab in the final cell of a simple table adds a row, which you can undo with ⌘Z.

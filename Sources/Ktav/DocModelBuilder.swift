@@ -168,7 +168,8 @@ enum DocModelBuilder {
                 if let img = image(from: attachment, maxWidth: contentWidth) {
                     var run = DocRun(image: img)
                     apply(attrs, to: &run)
-                    p.runs.append(run)
+                    // AppKit can coalesce copies of the same attachment into one run.
+                    for _ in 0..<r.length { p.runs.append(run) }
                 }
                 return
             }

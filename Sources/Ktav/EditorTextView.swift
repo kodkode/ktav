@@ -856,6 +856,9 @@ final class EditorTextView: NSTextView {
                 : action == #selector(toggleNumberedList(_:)) ? .decimal : .hebrew
             item.state = kind == mine ? .on : .off
             return isEditable
+        case #selector(positionImage(_:)): return isEditable && selectedPicture != nil
+        case #selector(saveCharacterStyle(_:)): return true
+        case #selector(applyCharacterStyle(_:)): return isEditable && savedStyle(item.tag) != nil
         case #selector(editTable(_:)):
             return canEditTable(tag: item.tag)
         case #selector(paragraphOptions(_:)), #selector(insertPageBreak(_:)), #selector(insertDate(_:)), #selector(insertHebrewDate(_:)),

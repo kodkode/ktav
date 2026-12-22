@@ -73,6 +73,79 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertEqual(model(result).blocks.compactMap { if case .paragraph(let p) = $0 { return p.runs.compactMap(\.link).first }; return nil }, [url.absoluteString])
     }
 
+    func testDeleteTableAxesAndUndo() throws {
+        editor.insertTable(rows: 2, columns: 2)
+        for word in ["א", "B", "C", "D"] {
+            editor.insertText(word, replacementRange: editor.selectedRange())
+            if word != "D" { editor.insertTab(nil) }
+        }
+        let undo = try XCTUnwrap(editor.undoManager)
+        undo.removeAllActions()
+        undo.beginUndoGrouping()
+        XCTAssertTrue(editor.applyTableEdit(.deleteColumn))
+        undo.endUndoGrouping()
+        XCTAssertEqual(engine.textStorage.string, "א\nC\n\n")
+        XCTAssertEqual(editor.currentCell?.value(for: .width), 100)
+        XCTAssertFalse(editor.applyTableEdit(.deleteColumn))
+        undo.undo()
+        XCTAssertEqual(engine.textStorage.string, "א\nB\nC\nD\n\n")
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        XCTAssertTrue(editor.applyTableEdit(.deleteRow))
+        XCTAssertEqual(engine.textStorage.string, "C\nD\n\n")
+        XCTAssertFalse(editor.applyTableEdit(.deleteRow))
+        XCTAssertEqual(editor.currentCell?.startingRow, 0)
+    }
+
+    func testReusableStylePreservesLink() throws {
+        let item = NSMenuItem()
+        item.tag = 99
+        defer { UserDefaults.standard.removeObject(forKey: "KtavCharacterStyle.99") }
+        let text = NSMutableAttributedString(string: "AB")
+        text.addAttributes([.font: NSFont.boldSystemFont(ofSize: 23), .foregroundColor: NSColor.red],
+                           range: NSRange(location: 0, length: 1))
+        text.addAttribute(.link, value: "https://example.org", range: NSRange(location: 1, length: 1))
+        engine.textStorage.setAttributedString(text)
+        editor.setSelectedRange(NSRange(location: 0, length: 1))
+        editor.saveCharacterStyle(item)
+        editor.setSelectedRange(NSRange(location: 1, length: 1))
+        editor.applyCharacterStyle(item)
+        XCTAssertEqual(editor.currentFont.pointSize, 23)
+        XCTAssertEqual(editor.attributeAtSelection(.foregroundColor) as? NSColor, .red)
+        XCTAssertEqual(editor.attributeAtSelection(.link) as? String, "https://example.org")
+    }
+
+    func testRepeatedPictureExportAndPlacement() throws {
+        let image = NSImage(size: NSSize(width: 30, height: 20), flipped: false) { rect in
+            NSColor.blue.setFill()
+            rect.fill()
+            return true
+        }
+        let attachment = NSTextAttachment()
+        attachment.attachmentCell = NSTextAttachmentCell(imageCell: image)
+        let picture = NSAttributedString(attachment: attachment)
+        let text = NSMutableAttributedString(string: "A")
+        text.append(picture)
+        text.append(picture)
+        text.append(NSAttributedString(string: "B"))
+        engine.textStorage.setAttributedString(text)
+        func xml() throws -> String {
+            let zip = try XCTUnwrap(ZipReader(data: DocxWriter().write(model(engine.textStorage))))
+            return String(decoding: try XCTUnwrap(zip.contents(of: "word/document.xml")), as: UTF8.self)
+        }
+        XCTAssertEqual(try xml().components(separatedBy: "<w:drawing>").count, 3)
+        editor.setSelectedRange(NSRange(location: 1, length: 1))
+        let item = NSMenuItem()
+        item.tag = 1
+        editor.positionImage(item)
+        XCTAssertEqual(engine.textStorage.string, "A\n\u{fffc}\n\u{fffc}B")
+        XCTAssertEqual(editor.currentParagraphStyle.alignment, .center)
+        XCTAssertTrue(try xml().contains("<w:jc w:val=\"center\""))
+        item.tag = 2
+        editor.positionImage(item)
+        XCTAssertEqual(editor.currentParagraphStyle.alignment, .right)
+        XCTAssertEqual(engine.textStorage.string, "A\n\u{fffc}\n\u{fffc}B")
+    }
+
     func testCellTraversalAndUndoLastTab() throws {
         editor.insertTable(rows: 2, columns: 2)
         editor.insertText("שלום", replacementRange: editor.selectedRange())
@@ -216,6 +289,10 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertFalse(editor.validateMenuItem(row))
         editor.insertTable(rows: 1, columns: 2)
         XCTAssertTrue(editor.validateMenuItem(row))
-        XCTAssertEqual(menu.items.count, 5)
+        XCTAssertEqual(menu.items.count, 7)
+        let deleteRow = try XCTUnwrap(menu.items.first { $0.title == L("Delete Row") })
+        let deleteColumn = try XCTUnwrap(menu.items.first { $0.title == L("Delete Column") })
+        XCTAssertFalse(editor.validateMenuItem(deleteRow))
+        XCTAssertTrue(editor.validateMenuItem(deleteColumn))
     }
 }
