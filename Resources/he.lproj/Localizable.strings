@@ -367,3 +367,4 @@
 
 "This document is damaged, unsupported, or exceeds the safe size limit." = "המסמך פגום, אינו נתמך או חורג ממגבלת הגודל הבטוחה.";
 "The document could not be safely saved within the supported archive limits." = "לא ניתן לשמור את המסמך בבטחה במסגרת מגבלות הקובץ הנתמכות.";
+"Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "חלק מהתוכן אינו נכנס לעמוד. יש לבדוק את המרווח בין השורות, את גדלי התמונות ואת שולי העמוד לפני הדפסה או ייצוא.";

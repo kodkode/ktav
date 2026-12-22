@@ -69,6 +69,9 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
     var bodyFontSize: Double { didSet { canvas.needsDisplay = true } }
 
     private var isRebuilding = false
+    private var isPaginating = false
+    private(set) var paginationComplete = false
+    private var detached = false
     private var trimScheduled = false
     private var pageNotificationScheduled = false
     private var shrinkScheduled = false
@@ -95,6 +98,10 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     /// Detach from the shared text storage (call when the window closes).
     func detach() {
+        guard !detached else { return }
+        detached = true
+        delegate = nil
+        layoutManager.delegate = nil
         NotificationCenter.default.removeObserver(self)
         textStorage.removeLayoutManager(layoutManager)
     }
@@ -187,7 +194,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
                               configureShared: layoutManager.textContainers.count == 1)
         canvas.addSubview(tv)
         textViews.append(tv)
-        updateCanvasSize()
+        if !isPaginating { updateCanvasSize() }
         return tv
     }
 
@@ -298,7 +305,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard !trimScheduled else { return }
         trimScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.detached else { return }
             self.trimScheduled = false
             self.trimTrailingPages()
         }
@@ -306,7 +313,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     /// Removes empty pages at the end, once layout has reached the end of the text.
     private func trimTrailingPages() {
-        guard mode == .page, !isRebuilding else { return }
+        guard mode == .page, !isRebuilding, !isPaginating, interactive, !detached else { return }
         let lm = layoutManager
         guard lm.firstUnlaidCharacterIndex() >= textStorage.length else { return }   // a later callback reschedules
         let total = lm.numberOfGlyphs
@@ -320,30 +327,42 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         if needed < textViews.count { setPageCount(needed) }
     }
 
-    /// Synchronous full pagination (used for printing and PDF export).
+    /// Drive each container explicitly. TextKit can finish a container at a manual
+    /// break without asking the delegate for another one, even with text remaining.
     func paginateFully() {
-        guard mode == .page else { return }
-        var safety = 0
-        while safety < 20_000, let last = layoutManager.textContainers.last {
-            safety += 1
-            _ = layoutManager.glyphRange(for: last)   // lays out through `last`; the delegate adds pages on overflow
-            if layoutManager.textContainers.last === last { break }
+        guard mode == .page, !detached, !isPaginating else { return }
+        isPaginating = true
+        paginationComplete = false
+        defer {
+            isPaginating = false
+            updateCanvasSize()
         }
-        let lm = layoutManager
-        let total = lm.numberOfGlyphs
-        var lastUsed = 0
-        if total > 0, let c = lm.textContainer(forGlyphAt: total - 1, effectiveRange: nil),
-           let i = lm.textContainers.firstIndex(where: { $0 === c }) {
-            lastUsed = i
-        }
-        setPageCount(pagesNeeded(lastUsedIndex: lastUsed))
+        let total = layoutManager.numberOfGlyphs
+        var covered = 0
+        var index = 0
+        repeat {
+            // Keep the existing print limit, but report incomplete output instead
+            // of silently exporting a truncated document.
+            guard index < 20_000 else { return }
+            if index == textViews.count { addPage() }
+            let container = layoutManager.textContainers[index]
+            let range = layoutManager.glyphRange(for: container)
+            guard range.location == covered, range.length > 0 || total == 0 else { return }
+            // An oversized first line can receive a glyph range but extend below
+            // the container. Allow fractional alignment rounding at the page edge.
+            guard layoutManager.usedRect(for: container).maxY <= container.size.height + 0.5 else { return }
+            covered = NSMaxRange(range)
+            index += 1
+        } while covered < total
+        setPageCount(pagesNeeded(lastUsedIndex: index - 1))
+        paginationComplete = true
     }
 
     private func notifyPageCountChanged() {
         guard interactive, !pageNotificationScheduled else { return }
         pageNotificationScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.detached else { return }
             self.pageNotificationScheduled = false
             self.delegate?.engineDidChangePageCount(self)
         }
@@ -355,7 +374,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard !shrinkScheduled else { return }
         shrinkScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.detached else { return }
             self.shrinkScheduled = false
             self.shrinkUnplaceableContent()
         }
@@ -399,6 +418,9 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         let lm = layoutManager
         let location = tv.selectedRange().location
         if location >= textStorage.length {
+            if textStorage.length > 0, textStorage.mutableString.character(at: textStorage.length - 1) == 0x0C {
+                return pageCount - 1
+            }
             if let c = lm.extraLineFragmentTextContainer,
                let i = lm.textContainers.firstIndex(where: { $0 === c }) { return i }
             if textStorage.length == 0 { return 0 }
@@ -420,6 +442,16 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
             : NSColor(calibratedWhite: 0.87, alpha: 1)
     }
 
+    /// Restrict drawing work to the visible vertical slice, including partial pages.
+    func pagesIntersecting(_ rect: NSRect) -> Range<Int> {
+        let visible = rect.intersection(canvas.bounds)
+        guard !visible.isEmpty else { return 0..<0 }
+        let stride = pageSize.height + pageGap
+        let first = max(0, Int(floor((visible.minY - pageGap) / stride)))
+        let end = min(pageCount, Int(ceil((visible.maxY - pageGap) / stride)))
+        return first..<max(first, end)
+    }
+
     func drawCanvas(_ dirtyRect: NSRect) {
         let toScreen = NSGraphicsContext.currentContextDrawingToScreen()
         if toScreen && interactive {
@@ -432,7 +464,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
                                height: max(pageSize.height, canvas.bounds.height - 2 * pageGap))
             drawSheet(sheet, shadow: toScreen && interactive)
         case .page:
-            for i in 0..<pageCount {
+            for i in pagesIntersecting(dirtyRect) {
                 let pr = pageRect(i)
                 guard pr.intersects(dirtyRect) else { continue }
                 drawSheet(pr, shadow: toScreen && interactive)
@@ -487,7 +519,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
     /// nowhere); drop unused pages once layout reaches the end of the text.
     func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?,
                        atEnd layoutFinishedFlag: Bool) {
-        guard mode == .page, !isRebuilding else { return }
+        guard mode == .page, !isRebuilding, !isPaginating, interactive, !detached else { return }
         let containers = layoutManager.textContainers
         guard let last = containers.last else { return }
         if !layoutFinishedFlag || textContainer == nil {
@@ -496,6 +528,9 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
             // that still can't take the next glyph means that glyph is taller than a page.
             if layoutManager.glyphRange(for: last).length > 0 {
                 addPage()
+                // TextKit can request a spare container immediately after a break
+                // without sending a final callback for the preceding page.
+                scheduleTrim()
                 notifyPageCountChanged()
             } else if textContainer == nil {
                 scheduleShrinkOfUnplaceableContent()

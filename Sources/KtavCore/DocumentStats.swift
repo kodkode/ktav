@@ -21,27 +21,38 @@ public struct DocumentStats: Equatable, Sendable {
     }
 
     public static func compute(_ text: String) -> DocumentStats {
-        var stats = DocumentStats()
-        var paragraph = ""
-        for c in text {
-            if isParagraphBreak(c) {
-                count(paragraph, into: &stats)
-                paragraph = ""
-            } else {
-                paragraph.append(c)
-            }
-        }
-        count(paragraph, into: &stats)
-        return stats
+        compute(text, cancelled: { false }) ?? DocumentStats()
     }
 
-    private static func count(_ paragraph: String, into stats: inout DocumentStats) {
+    /// Runs outside the UI actor. Superseded edits stop counting even in a long
+    /// single paragraph and never publish partial totals.
+    public static func computeInBackground(_ text: String) async -> DocumentStats? {
+        compute(text, cancelled: { Task.isCancelled })
+    }
+
+    private static func compute(_ text: String, cancelled: () -> Bool) -> DocumentStats? {
+        var stats = DocumentStats()
+        var start = text.startIndex
+        var processed = 0
+        for i in text.indices {
+            if processed % 2048 == 0 && cancelled() { return nil }
+            processed += 1
+            if isParagraphBreak(text[i]) {
+                count(text[start..<i], into: &stats, cancelled: cancelled)
+                start = text.index(after: i)
+            }
+        }
+        count(text[start...], into: &stats, cancelled: cancelled)
+        return cancelled() ? nil : stats
+    }
+
+    private static func count(_ paragraph: Substring, into stats: inout DocumentStats, cancelled: () -> Bool) {
         guard !paragraph.isEmpty else { return }
-        var body = Substring(paragraph)
-        if let item = ListMarker.parse(paragraph) {
+        var body = paragraph
+        if paragraph.first == "\t", let item = ListMarker.parse(String(paragraph.prefix(18))) {
             let u = paragraph.utf16
             if let idx = u.index(u.startIndex, offsetBy: item.prefixUTF16Length, limitedBy: u.endIndex),
-               let start = idx.samePosition(in: paragraph) {
+               let start = String.Index(idx, within: paragraph) {
                 body = paragraph[start...]
             }
         }
@@ -61,6 +72,7 @@ public struct DocumentStats: Equatable, Sendable {
         }
 
         for c in body {
+            if stats.characters % 2048 == 0 && cancelled() { return }
             if c == objectReplacement { endWord(); continue }
             stats.characters += 1
             if c.isWhitespace {

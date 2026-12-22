@@ -419,18 +419,23 @@ final class KtavDocument: NSDocument {
     }
 
     /// An off-screen, fully paginated copy of the document for printing / PDF export.
-    func makePrintEngine() -> PagedTextEngine {
+    func makePrintEngine() throws -> PagedTextEngine {
         let copy = NSTextStorage(attributedString: textStorage)
         let engine = PagedTextEngine(textStorage: copy, geometry: geometry, headerFooter: headerFooter,
                                      bodyFontFamily: bodyFontFamily, bodyFontSize: bodyFontSize, interactive: false)
-        engine.paginateFully()
+        // The non-interactive engine paginates during initialization.
+        guard engine.paginationComplete else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteUnknownError, userInfo: [
+                NSLocalizedDescriptionKey: L("Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting.")
+            ])
+        }
         return engine
     }
 
     override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {
         let info = makePrintInfo()
         for (k, v) in printSettings { info.dictionary()[k.rawValue] = v }
-        let engine = makePrintEngine()
+        let engine = try makePrintEngine()
         let op = NSPrintOperation(view: engine.canvas, printInfo: info)
         op.showsPrintPanel = true
         op.showsProgressPanel = true
@@ -460,7 +465,9 @@ final class KtavDocument: NSDocument {
         let info = makePrintInfo()
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL.rawValue] = url
-        let engine = makePrintEngine()
+        let engine: PagedTextEngine
+        do { engine = try makePrintEngine() }
+        catch { presentError(error); return }
         let op = NSPrintOperation(view: engine.canvas, printInfo: info)
         op.showsPrintPanel = false
         op.showsProgressPanel = true

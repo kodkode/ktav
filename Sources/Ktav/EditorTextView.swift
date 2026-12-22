@@ -518,10 +518,9 @@ final class EditorTextView: NSTextView {
     private func endListItem(_ info: (item: ParsedListItem, paragraph: NSRange, contentLength: Int)) {
         guard let storage = textStorage else { return }
         let prefix = NSRange(location: info.paragraph.location, length: info.item.prefixUTF16Length)
-        if shouldChangeText(in: prefix, replacementString: "") {
-            storage.replaceCharacters(in: prefix, with: "")
-            didChangeText()
-        }
+        guard shouldChangeText(in: prefix, replacementString: "") else { return }
+        storage.replaceCharacters(in: prefix, with: "")
+        didChangeText()
         setSelectedRange(NSRange(location: info.paragraph.location, length: 0))
         modifyParagraphStyle(actionName: L("List")) { ps in
             ps.headIndent = 0
@@ -557,8 +556,27 @@ final class EditorTextView: NSTextView {
         renumberList(after: selectedRange().location)
     }
 
+    /// The editor inserts a form feed and newline as one page break. Delete both
+    /// together at the boundary, while leaving selections and IME edits to AppKit.
+    private func deletePageBreak(backward: Bool) -> Bool {
+        let selection = selectedRange()
+        guard selection.length == 0, !hasMarkedText(), let storage = textStorage,
+              selection.location <= storage.length else { return false }
+        let start = selection.location - (backward ? 2 : 0)
+        guard start >= 0, start + 2 <= storage.length,
+              storage.mutableString.character(at: start) == 0x0C,
+              storage.mutableString.character(at: start + 1) == 0x0A else { return false }
+        insertText("", replacementRange: NSRange(location: start, length: 2))
+        return true
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        if !deletePageBreak(backward: false) { super.deleteForward(sender) }
+    }
+
     /// Backspace right after a list marker removes the marker (like Word).
     override func deleteBackward(_ sender: Any?) {
+        if deletePageBreak(backward: true) { return }
         if !isInAppKitList, selectedRange().length == 0, let info = currentListItem(),
            selectedRange().location == info.paragraph.location + info.item.prefixUTF16Length {
             endListItem(info)

@@ -18,7 +18,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     let scrollView = NSScrollView()
     private(set) var ribbon: RibbonView!
     private(set) var statusBar: StatusBarView!
-    private var statsWorkItem: DispatchWorkItem?
+    private var statsTask: Task<Void, Never>?
 
     static let zoomSteps: [CGFloat] = [0.5, 0.67, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
 
@@ -123,7 +123,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     }
 
     func windowWillClose(_ notification: Notification) {
-        statsWorkItem?.cancel()
+        statsTask?.cancel()
         NotificationCenter.default.removeObserver(self)
         engine.detach()
     }
@@ -179,14 +179,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     }
 
     func scheduleStats(delay: TimeInterval = 0.4) {
-        statsWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let stats = DocumentStats.compute(self.engine.textStorage.string)
-            self.statusBar.updateStats(stats)
+        statsTask?.cancel()
+        statsTask = Task { @MainActor [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            // Read TextKit only on the main thread. The asynchronous counter receives
+            // a value snapshot and never holds the window or the live text storage.
+            guard !Task.isCancelled, let snapshot = self?.engine.textStorage.string else { return }
+            guard let stats = await DocumentStats.computeInBackground(snapshot), !Task.isCancelled else { return }
+            self?.statusBar.updateStats(stats)
         }
-        statsWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     // MARK: - Ribbon routing

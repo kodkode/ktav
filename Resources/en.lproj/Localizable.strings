@@ -367,3 +367,4 @@
 
 "This document is damaged, unsupported, or exceeds the safe size limit." = "This document is damaged, unsupported, or exceeds the safe size limit.";
 "The document could not be safely saved within the supported archive limits." = "The document could not be safely saved within the supported archive limits.";
+"Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting.";
