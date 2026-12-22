@@ -103,6 +103,14 @@ count with a Hebrew/English breakdown, read aloud.
 See [docs/WORD_FEATURE_RESEARCH.md](docs/WORD_FEATURE_RESEARCH.md) for the full comparison
 with Microsoft Word.
 
+## Reviewing a draft
+
+Use the **Review** menu. **Track Changes** captures the current formatted body. **Review Changes** compares paragraph text and lets you accept or reject the whole session. Reject restores the body including formatting and images. Page settings and headers stay as they are. The document still saves current edits while tracking.
+
+Select text to add a comment. Comments retain a quotation and can be resolved or reopened. **Show Quoted Text** locates a unique exact match. **Create Text Checkpoint** keeps a dated plain-text snapshot. Compare a checkpoint or another document with the current text. A minus marks an earlier paragraph and a plus marks a current paragraph. Large comparisons can show the entire changed region.
+
+**Save Review Separately** before closing or reverting. The JSON file contains private comments and text snapshots, including earlier text you may have deleted. **Import Review** appends them to the current session. The live formatted rollback point lasts only until the session ends. Ktav does not embed this review data as Word revisions or comments.
+
 ## Keyboard shortcuts
 
 | Action | Keys |

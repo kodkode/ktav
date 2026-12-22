@@ -404,6 +404,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if window?.attachedSheet != nil { return false }   // nothing may change behind an open sheet
         switch item.action {
+        case #selector(startTracking(_:)):
+            item.state = ktavDocument?.reviewBase == nil ? .off : .on
+            return item.state == .off
+        case #selector(reviewChanges(_:)): return ktavDocument?.reviewBase != nil
+        case #selector(addComment(_:)): return (engine.activeTextView?.selectedRange().length ?? 0) > 0
+        case #selector(showComments(_:)): return ktavDocument?.review.comments.isEmpty == false
+        case #selector(reviewHistory(_:)): return ktavDocument?.review.revisions.isEmpty == false
         case #selector(toggleNavigation(_:)): item.state = navigation.isHidden ? .off : .on
         case #selector(setViewModePage(_:)): item.state = engine.mode == .page ? .on : .off
         case #selector(setViewModeDraft(_:)): item.state = engine.mode == .draft ? .on : .off

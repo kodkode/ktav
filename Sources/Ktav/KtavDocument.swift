@@ -99,6 +99,8 @@ final class KtavDocument: NSDocument {
 
     /// The document text; every window's layout manager attaches to this storage.
     let textStorage = NSTextStorage()
+    var review = ReviewBook()
+    var reviewBase: NSAttributedString?
 
     var geometry: PageGeometry = KtavSettings.shared.defaultGeometry {
         didSet {
@@ -256,6 +258,8 @@ final class KtavDocument: NSDocument {
 
         let normalized = Self.normalizeImported(loaded, format: format)
         if let tableGrids { DocxListImport.restoreTableGrids(in: normalized, grids: tableGrids) }
+        reviewBase = nil
+        review = ReviewBook()
         textStorage.setAttributedString(numbering.map { DocxListImport.restore(in: normalized, paragraphs: $0) } ?? normalized)
         undoManager?.removeAllActions()
         for case let wc as DocumentWindowController in windowControllers { wc.refreshAll() }
