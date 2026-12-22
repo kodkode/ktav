@@ -36,7 +36,7 @@ enum DocxListImport {
     }
 
     static func restore(in text: NSAttributedString, paragraphs: [DocxNumberingReader.Paragraph]) -> NSAttributedString {
-        guard paragraphs.contains(where: { $0.item != nil }), text.length > 0 else { return text }
+        guard paragraphs.contains(where: { $0.item != nil || !$0.links.isEmpty }), text.length > 0 else { return text }
         let ns = text.string as NSString
         struct Imported {
             let range: NSRange
@@ -69,27 +69,37 @@ enum DocxListImport {
         let targetIndices = imported.indices.filter { !imported[$0].body.isEmpty || imported[$0].nativeList }
         var matches: [(Int, DocxNumberingReader.Paragraph)] = []
         if source.count == targetIndices.count, zip(source, targetIndices).allSatisfy({ ($0.0.text == imported[$0.1].raw || $0.0.text == imported[$0.1].body) }) {
-            matches = zip(targetIndices, source).filter { $0.1.item != nil }
+            matches = zip(targetIndices, source).filter { $0.1.item != nil || !$0.1.links.isEmpty }
         } else {
             // Images, tables and fields can split or merge paragraphs. Restore only exact,
-            // unique body-text matches that AppKit also identifies as native lists.
+            // unique matches. Require native list evidence before restoring a marker.
             let sourceByText = Dictionary(grouping: source, by: \.text)
             let targetByText = Dictionary(grouping: targetIndices, by: { imported[$0].body })
             for (body, candidates) in sourceByText where !body.isEmpty && candidates.count == 1 {
-                guard let candidate = candidates.first, candidate.item != nil,
+                guard let candidate = candidates.first, candidate.item != nil || !candidate.links.isEmpty,
                       let targets = targetByText[body], targets.count == 1,
-                      let index = targets.first, imported[index].nativeList else { continue }
+                      let index = targets.first, candidate.item == nil || imported[index].nativeList else { continue }
                 matches.append((index, candidate))
             }
         }
         let result = NSMutableAttributedString(attributedString: text)
         for (index, candidate) in matches.sorted(by: { $0.0 > $1.0 }) {
-            guard let item = candidate.item else { continue }
             let original = imported[index]
             let markerLength = candidate.text == original.raw ? 0 : original.markerLength
+            // Use UTF-16 identity, since canonically equivalent strings can have
+            // different offsets. Never attach an imported URL to different text.
+            let body = markerLength == 0 ? original.raw : original.body
+            if candidate.text.utf16.elementsEqual(body.utf16) {
+                for link in candidate.links where NSMaxRange(link.range) <= body.utf16.count {
+                    let range = NSRange(location: original.range.location + markerLength + link.range.location,
+                                        length: link.range.length)
+                    result.addAttribute(.link, value: link.url, range: range)
+                }
+            }
+            guard let item = candidate.item else { continue }
             let attrs = text.attributes(at: original.range.location, effectiveRange: nil)
             let base = (attrs[.paragraphStyle] as? NSParagraphStyle) ?? NSParagraphStyle.default
-            let style = EditorTextView.listParagraphStyle(from: base, inList: true).mutableCopy() as! NSMutableParagraphStyle
+            let style = EditorTextView.listParagraphStyle(from: base, inList: true, level: item.level).mutableCopy() as! NSMutableParagraphStyle
             if let rtl = candidate.isRTL { style.baseWritingDirection = rtl ? .rightToLeft : .leftToRight }
             var prefixAttributes = attrs
             prefixAttributes[.paragraphStyle] = style

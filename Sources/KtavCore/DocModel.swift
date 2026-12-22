@@ -50,14 +50,16 @@ public struct DocParagraph: Equatable, Sendable {
     }
 }
 
-/// A single-level Word list item. Ktav displays literal markers in the editor, but exports
+/// A Word list item. Ktav displays literal markers in the editor, but exports
 /// actual numbering definitions and paragraph references rather than storing marker text.
 public struct DocListItem: Equatable, Sendable {
     public let kind: ListKind
     public let index: Int
     public let bullet: String
+    public let level: Int
 
-    public init(kind: ListKind, index: Int = 1, bullet: String = "•") {
+    public init(kind: ListKind, index: Int = 1, bullet: String = "•", level: Int = 0) {
+        self.level = min(8, max(0, level))
         self.kind = kind
         self.index = max(1, min(1_000_000, index))
         self.bullet = ["•", "◦", "▪", "–", "-"].contains(bullet) ? bullet : "•"

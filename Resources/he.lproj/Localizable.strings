@@ -368,3 +368,16 @@
 "This document is damaged, unsupported, or exceeds the safe size limit." = "המסמך פגום, אינו נתמך או חורג ממגבלת הגודל הבטוחה.";
 "The document could not be safely saved within the supported archive limits." = "לא ניתן לשמור את המסמך בבטחה במסגרת מגבלות הקובץ הנתמכות.";
 "Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "חלק מהתוכן אינו נכנס לעמוד. יש לבדוק את המרווח בין השורות, את גדלי התמונות ואת שולי העמוד לפני הדפסה או ייצוא.";
+"Distribute Columns Evenly" = "חלוקת רוחב העמודות באופן שווה";
+"Edit Table" = "עריכת טבלה";
+"First line (pt)" = "כניסת שורה ראשונה (נק׳)";
+"Hanging indent (pt)" = "כניסה תלויה (נק׳)";
+"Insert Column After" = "הוספת עמודה אחרי העמודה הנוכחית";
+"Insert Row Below" = "הוספת שורה מתחת";
+"Line spacing (×)" = "מרווח בין שורות (×)";
+"Narrow Column" = "הצרת עמודה";
+"Paragraph Options…" = "אפשרויות פסקה…";
+"Space after (pt)" = "מרווח אחרי הפסקה (נק׳)";
+"Space before (pt)" = "מרווח לפני הפסקה (נק׳)";
+"Use either a first-line or a hanging indent." = "יש לבחור כניסת שורה ראשונה או כניסה תלויה.";
+"Widen Column" = "הרחבת עמודה";

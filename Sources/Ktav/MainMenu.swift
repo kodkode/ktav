@@ -219,6 +219,7 @@ enum MainMenu {
         add(m, L("Increase Indent"), #selector(EditorTextView.increaseIndent(_:)), "]")
         add(m, L("Decrease Indent"), #selector(EditorTextView.decreaseIndent(_:)), "[")
 
+        add(m, L("Paragraph Options…"), #selector(EditorTextView.paragraphOptions(_:)))
         let spacing = submenu(m, L("Line Spacing"))
         for (title, tag) in [("1.0", 100), ("1.15", 115), ("1.5", 150), ("2.0", 200), ("2.5", 250), ("3.0", 300)] {
             add(spacing, title, #selector(EditorTextView.setLineSpacing(_:)), tag: tag)
@@ -227,6 +228,15 @@ enum MainMenu {
         add(spacing, L("Spacing Options…"), #selector(NSTextView.orderFrontSpacingPanel(_:)))
 
         m.addItem(.separator())
+        let table = submenu(m, L("Edit Table"))
+        let edits: [(String, EditorTextView.TableEdit)] = [
+            (L("Insert Row Below"), .rowBelow), (L("Insert Column After"), .columnAfter),
+            (L("Widen Column"), .wider), (L("Narrow Column"), .narrower),
+            (L("Distribute Columns Evenly"), .distribute)
+        ]
+        for (title, action) in edits {
+            add(table, title, #selector(EditorTextView.editTable(_:)), tag: action.rawValue)
+        }
         add(m, L("Table Options…"), #selector(NSTextView.orderFrontTablePanel(_:)))
         add(m, L("Copy Paragraph Format"), #selector(NSText.copyRuler(_:)), "c", [.command, .control])
         add(m, L("Paste Paragraph Format"), #selector(NSText.pasteRuler(_:)), "v", [.command, .control])

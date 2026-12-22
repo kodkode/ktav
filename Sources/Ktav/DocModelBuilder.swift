@@ -89,7 +89,7 @@ enum DocModelBuilder {
         if let parsed = ListMarker.parse(plain), parsed.index <= 1_000_000,
            listLayout || !(ps?.textLists.isEmpty ?? true) {
             let marker = String(plain.dropFirst().prefix(while: { $0 != "\t" }))
-            p.listItem = DocListItem(kind: parsed.kind, index: parsed.index, bullet: marker)
+            p.listItem = DocListItem(kind: parsed.kind, index: parsed.index, bullet: marker, level: EditorTextView.listLevel(ps))
             textRange = NSRange(location: range.location + parsed.prefixUTF16Length, length: range.length - parsed.prefixUTF16Length)
         } else if let list = ps?.textLists.last, range.length > 0 {
             // AppKit stores modern list markers out of band (including pasted/picked lists).

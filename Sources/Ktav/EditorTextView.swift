@@ -265,6 +265,7 @@ final class EditorTextView: NSTextView {
     // MARK: - Paragraph formatting
 
     @objc func increaseIndent(_ sender: Any?) {
+        if changeListDepth(1) { return }
         modifyParagraphStyle(actionName: L("Indent")) { ps in
             ps.headIndent += 36
             ps.firstLineHeadIndent += 36
@@ -272,6 +273,7 @@ final class EditorTextView: NSTextView {
     }
 
     @objc func decreaseIndent(_ sender: Any?) {
+        if changeListDepth(-1) { return }
         modifyParagraphStyle(actionName: L("Indent")) { ps in
             let delta = min(36, min(ps.headIndent, ps.firstLineHeadIndent))
             ps.headIndent = max(0, ps.headIndent - max(delta, 0))
@@ -372,14 +374,20 @@ final class EditorTextView: NSTextView {
 
     /// Ktav writes list markers as text ("\t•\t", "\t1.\t", "\tא.\t"), so `textLists` is cleared:
     /// otherwise AppKit would add its own marker on Return as well.
-    static func listParagraphStyle(from base: NSParagraphStyle, inList: Bool) -> NSParagraphStyle {
+    static func listLevel(_ style: NSParagraphStyle?) -> Int {
+        guard let indent = style?.headIndent, indent.isFinite else { return 0 }
+        return Int(min(8, max(0, (indent / 36).rounded() - 1)))
+    }
+
+    static func listParagraphStyle(from base: NSParagraphStyle, inList: Bool, level: Int = 0) -> NSParagraphStyle {
         let ps = base.mutableCopy() as! NSMutableParagraphStyle
         ps.textLists = []
         if inList {
-            ps.headIndent = 36
-            ps.firstLineHeadIndent = 0
-            ps.tabStops = [NSTextTab(textAlignment: .natural, location: 12, options: [:]),
-                           NSTextTab(textAlignment: .natural, location: 36, options: [:])]
+            let offset = CGFloat(level) * 36
+            ps.headIndent = offset + 36
+            ps.firstLineHeadIndent = offset
+            ps.tabStops = [NSTextTab(textAlignment: .natural, location: offset + 12, options: [:]),
+                           NSTextTab(textAlignment: .natural, location: offset + 36, options: [:])]
         } else {
             ps.headIndent = 0
             ps.firstLineHeadIndent = 0
@@ -459,17 +467,59 @@ final class EditorTextView: NSTextView {
         return ListMarker.parse(s.substring(with: paragraph))
     }
 
-    /// Renumbers the numbered-list items that directly follow `location` so they continue from
-    /// the item before them, like Word's automatic numbering. One undoable change.
+    private func changeListDepth(_ delta: Int) -> Bool {
+        guard let storage = textStorage, let current = currentListItem(), !isInAppKitList else { return false }
+        let start = current.paragraph.location
+        let style = storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle
+        guard let style, style.headIndent > style.firstLineHeadIndent, style.tabStops.count >= 2 else { return false }
+        let target = Self.listLevel(style) + delta
+        guard (0...8).contains(target), start > 0 else { return true }
+        let s = storage.mutableString
+        let previous = s.paragraphRange(for: NSRange(location: start - 1, length: 0))
+        let priorStyle = storage.attribute(.paragraphStyle, at: previous.location, effectiveRange: nil) as? NSParagraphStyle
+        guard listItem(at: previous, in: s)?.kind == current.item.kind,
+              target <= Self.listLevel(priorStyle) + 1 else { return true }
+        var cursor = start
+        let end = NSMaxRange(s.paragraphRange(for: selectedRange()))
+        while cursor < end {
+            let paragraph = s.paragraphRange(for: NSRange(location: cursor, length: 0))
+            guard paragraph.length > 0, listItem(at: paragraph, in: s)?.kind == current.item.kind else { return false }
+            cursor = NSMaxRange(paragraph)
+        }
+        breakUndoCoalescing()
+        let manager = undoManager
+        manager?.beginUndoGrouping()
+        defer { manager?.endUndoGrouping() }
+        modifyParagraphStyle(actionName: L("Indent")) { ps in
+            let level = min(8, max(0, Self.listLevel(ps) + delta))
+            let updated = Self.listParagraphStyle(from: ps, inList: true, level: level)
+            ps.headIndent = updated.headIndent
+            ps.firstLineHeadIndent = updated.firstLineHeadIndent
+            ps.tabStops = updated.tabStops
+        }
+        renumberList(after: start)
+        undoManager?.setActionName(L("Indent"))
+        breakUndoCoalescing()
+        return true
+    }
+
+    /// Keep separate counters per depth. Moving back to a parent closes its child list.
     func renumberList(after location: Int) {
         guard let storage = textStorage else { return }
         let s = storage.mutableString
         guard location > 0, location <= s.length else { return }
         let previous = s.paragraphRange(for: NSRange(location: location - 1, length: 0))
-        let previousItem = listItem(at: previous, in: s)
+        var kind = listItem(at: previous, in: s)?.kind
         var next = NSMaxRange(previous)
-        var expected = (previousItem?.index ?? 0) + 1
-        var kind = previousItem?.kind
+        var counters: [Int: Int] = [:]
+        var scan = previous
+        var depth = 9
+        while let kind, let item = listItem(at: scan, in: s), item.kind == kind {
+            let level = Self.listLevel(storage.attribute(.paragraphStyle, at: scan.location, effectiveRange: nil) as? NSParagraphStyle)
+            if level < depth { counters[level] = item.index; depth = level }
+            guard depth > 0, scan.location > 0 else { break }
+            scan = s.paragraphRange(for: NSRange(location: scan.location - 1, length: 0))
+        }
 
         var ranges: [NSRange] = []
         var replacements: [String] = []
@@ -477,29 +527,39 @@ final class EditorTextView: NSTextView {
             let paragraph = s.paragraphRange(for: NSRange(location: next, length: 0))
             guard let item = listItem(at: paragraph, in: s), item.kind != .bullet,
                   kind == nil || item.kind == kind else { break }
-            if kind == nil { kind = item.kind; expected = 1 }   // a list that now starts here restarts at 1
+            kind = item.kind
+            let level = Self.listLevel(storage.attribute(.paragraphStyle, at: next, effectiveRange: nil) as? NSParagraphStyle)
+            let expected = (counters[level] ?? 0) + 1
+            counters = counters.filter { $0.key < level }
+            counters[level] = expected
             if item.index != expected {
                 ranges.append(NSRange(location: paragraph.location, length: item.prefixUTF16Length))
                 replacements.append(ListMarker.prefix(item.kind, index: expected))
             }
-            expected += 1
             next = NSMaxRange(paragraph)
             if paragraph.length == 0 { break }
         }
         guard !ranges.isEmpty,
               shouldChangeText(inRanges: ranges.map { NSValue(range: $0) }, replacementStrings: replacements) else { return }
 
-        var selection = selectedRange()
+        let original = selectedRange()
+        var start = original.location
+        var end = NSMaxRange(original)
         storage.beginEditing()
         for (r, text) in zip(ranges, replacements).reversed() {
             storage.replaceCharacters(in: r, with: text)
             let delta = (text as NSString).length - r.length
-            if r.location < selection.location { selection.location += delta }
+            func adjusted(_ offset: Int) -> Int {
+                if offset <= r.location { return offset }
+                if offset >= NSMaxRange(r) { return offset + delta }
+                return min(offset, NSMaxRange(r) + delta)
+            }
+            start = adjusted(start)
+            end = adjusted(end)
         }
         storage.endEditing()
         didChangeText()
-        setSelectedRange(NSRange(location: min(selection.location, storage.length),
-                                 length: min(selection.length, storage.length - min(selection.location, storage.length))))
+        setSelectedRange(NSRange(location: start, length: end - start))
     }
 
     private func currentListItem() -> (item: ParsedListItem, paragraph: NSRange, contentLength: Int)? {
@@ -633,8 +693,15 @@ final class EditorTextView: NSTextView {
 
     @objc func insertLinkFromPanel(_ sender: Any?) {
         guard let window, let storage = textStorage else { return }
-        let sel = selectedRange()
-        let existing = attributeAtSelection(.link)
+        var sel = selectedRange()
+        var existing = attributeAtSelection(.link)
+        // Editing from a caret inside a link should preserve the displayed text.
+        if sel.length == 0, sel.location < storage.length {
+            var linkRange = NSRange()
+            existing = storage.attribute(.link, at: sel.location, longestEffectiveRange: &linkRange,
+                                         in: NSRange(location: 0, length: storage.length))
+            if existing != nil { sel = linkRange }
+        }
         let alert = NSAlert()
         alert.messageText = L("Insert Link")
         alert.informativeText = L("Enter the web address (URL):")
@@ -789,7 +856,15 @@ final class EditorTextView: NSTextView {
                 : action == #selector(toggleNumberedList(_:)) ? .decimal : .hebrew
             item.state = kind == mine ? .on : .off
             return isEditable
-        case #selector(insertPageBreak(_:)), #selector(insertDate(_:)), #selector(insertHebrewDate(_:)),
+        case #selector(editTable(_:)):
+            guard let cell = currentCell, isEditable, cell.rowSpan == 1, cell.columnSpan == 1,
+                  let edit = TableEdit(rawValue: item.tag) else { return false }
+            switch edit {
+            case .rowBelow: return true
+            case .columnAfter: return cell.table.numberOfColumns < 63
+            default: return cell.table.numberOfColumns > 1
+            }
+        case #selector(paragraphOptions(_:)), #selector(insertPageBreak(_:)), #selector(insertDate(_:)), #selector(insertHebrewDate(_:)),
              #selector(insertImageFromFile(_:)), #selector(insertLinkFromPanel(_:)), #selector(applyTextColor(_:)),
              #selector(applyHighlight(_:)), #selector(increaseIndent(_:)), #selector(decreaseIndent(_:)),
              #selector(clearFormatting(_:)), #selector(applyFontFamily(_:)), #selector(increaseFontSize(_:)),

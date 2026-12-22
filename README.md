@@ -140,15 +140,20 @@ with Microsoft Word.
 - **Headers, footers and page numbers you make in Ktav** are written into the `.docx` as real Word
   headers and footers, and Ktav's own settings travel inside the file too, so they come back when
   you open it on your other Mac or from an email.
-- **Lists in DOCX**: bullets, decimal numbering and Hebrew numerals use real Word numbering
-  definitions, not typed-out markers. Ktav restores supported single-level definitions when their
-  paragraph text can be matched reliably. Complex/multilevel numbering and other marker
-  formats may still change on import.
-- **Tables** are laid out with columns left-to-right in Ktav (other apps may mirror them in Hebrew documents).
-  Relative column widths are preserved for simple DOCX tables when the imported table grid matches.
-  Nested tables, exact table sizing and complex formatting are not guaranteed.
-- Some DOCX hyperlinks may lose their targets in the system importer; Ktav exports links with
-  their targets when they exist in the editor.
+- **Nested lists.** Select items below a parent and use Format → Increase Indent (⌘]) or
+  Decrease Indent (⌘[). Each level has its own counter. Ktav supports up to nine DOCX levels
+  for decimal, Hebrew and bullet lists. Compound labels such as 1.2.3, custom restart rules
+  and mixed numbering formats may change on import.
+- **Edit Table** in the Format menu adds a row below the current cell or a column after it.
+  Widen Column and Narrow Column trade space with a neighbor. Distribute Columns Evenly
+  resets widths. These commands work on rectangular tables without merged or nested cells.
+  Ktav lays columns out left-to-right. Simple DOCX tables retain relative column widths when
+  the imported grid matches. Exact dimensions and complex formatting can change.
+- **Paragraph Options** in the Format menu adjusts spacing before and after paragraphs,
+  line spacing, and first-line or hanging indents. Use the list indent commands for list levels.
+- **DOCX hyperlinks.** Ktav restores HTTP, HTTPS and email targets when the paragraph and
+  character offsets match the imported text. Field-based links, bookmarks and links across
+  changed paragraph boundaries may lose their targets.
 
 ## Troubleshooting
 

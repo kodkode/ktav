@@ -74,6 +74,7 @@ final class DocxRoundTripTests: XCTestCase {
         let restored = DocxListImport.restore(in: imported, paragraphs: metadata)
         XCTAssertTrue(restored.string.hasPrefix(ListMarker.prefix(.decimal, index: 2) + body))
         XCTAssertNil(restored.attribute(.link, at: 0, effectiveRange: nil))
+        XCTAssertEqual(restored.attribute(.link, at: prefixLength + 4, effectiveRange: nil) as? URL, URL(string: "https://example.com"))
         // AppKit imports the styling but not the target of some DOCX hyperlinks.
         // The generated DOCX still carries the actual relationship, and restoration
         // must not remove a link when the system importer does supply one.

@@ -4,7 +4,7 @@ import FoundationXML
 #endif
 
 extension DocxWriter {
-    /// Emit one single-level definition per sequence, with its actual start number. A restart or
+    /// Emit one numbering definition per sequence, with its actual start number. A restart or
     /// a change of direction gets a new numId; consecutive items share one editable Word list.
     func numberingXML(_ ctx: Context) -> String {
         var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><w:numbering xmlns:w=\"\(Self.wNS)\">"
@@ -16,14 +16,20 @@ extension DocxWriter {
             case .hebrew: format = "hebrew1"
             case .bullet: format = "bullet"
             }
-            let label = item.kind == .bullet ? Self.esc(item.bullet) : "%1."
             let font = Self.esc(ctx.model.defaultFontFamily)
-            xml += "<w:abstractNum w:abstractNumId=\"\(sequence.id)\"><w:multiLevelType w:val=\"singleLevel\"/><w:lvl w:ilvl=\"0\">"
-            xml += "<w:start w:val=\"\(item.index)\"/><w:numFmt w:val=\"\(format)\"/><w:suff w:val=\"tab\"/><w:lvlText w:val=\"\(label)\"/><w:lvlJc w:val=\"\(sequence.rtl ? "right" : "left")\"/>"
-            xml += "<w:pPr><w:tabs><w:tab w:val=\"num\" w:pos=\"720\"/></w:tabs><w:ind w:left=\"720\" w:hanging=\"480\"/></w:pPr>"
-            xml += "<w:rPr><w:rFonts w:ascii=\"\(font)\" w:hAnsi=\"\(font)\" w:cs=\"\(font)\"/>"
-            if sequence.rtl { xml += "<w:rtl/>" }
-            xml += "</w:rPr></w:lvl></w:abstractNum>"
+            let maximum = sequence.starts.keys.max() ?? 0
+            let type = maximum == 0 ? "singleLevel" : "multilevel"
+            xml += "<w:abstractNum w:abstractNumId=\"\(sequence.id)\"><w:multiLevelType w:val=\"\(type)\"/>"
+            for depth in 0...maximum {
+                let label = item.kind == .bullet ? Self.esc(item.bullet) : "%\(depth + 1)."
+                let indent = (depth + 1) * 720
+                xml += "<w:lvl w:ilvl=\"\(depth)\"><w:start w:val=\"\(sequence.starts[depth] ?? 1)\"/><w:numFmt w:val=\"\(format)\"/><w:suff w:val=\"tab\"/><w:lvlText w:val=\"\(label)\"/><w:lvlJc w:val=\"\(sequence.rtl ? "right" : "left")\"/>"
+                xml += "<w:pPr><w:tabs><w:tab w:val=\"num\" w:pos=\"\(indent)\"/></w:tabs><w:ind w:left=\"\(indent)\" w:hanging=\"480\"/></w:pPr>"
+                xml += "<w:rPr><w:rFonts w:ascii=\"\(font)\" w:hAnsi=\"\(font)\" w:cs=\"\(font)\"/>"
+                if sequence.rtl { xml += "<w:rtl/>" }
+                xml += "</w:rPr></w:lvl>"
+            }
+            xml += "</w:abstractNum>"
         }
         for sequence in ctx.numbering {
             xml += "<w:num w:numId=\"\(sequence.id)\"><w:abstractNumId w:val=\"\(sequence.id)\"/></w:num>"
@@ -36,34 +42,46 @@ extension DocxWriter {
 /// three as generic bullets. Match paragraph text before applying to the editor; unsupported
 /// numbering patterns are intentionally left to AppKit rather than guessed.
 public enum DocxNumberingReader {
+    public struct Link: Equatable, Sendable {
+        public let range: NSRange
+        public let url: URL
+    }
+
     public struct Paragraph: Equatable, Sendable {
         public let text: String
         public let item: DocListItem?
         public let isRTL: Bool?
+        public let links: [Link]
     }
 
     public static func read(_ zip: ZipReader) -> [Paragraph]? {
-        guard let numbering = zip.contents(of: "word/numbering.xml"),
-              let document = zip.contents(of: "word/document.xml") else { return nil }
         let definitions = NumberingParser()
-        guard parse(numbering, delegate: definitions, limit: 8 * 1024 * 1024) else { return nil }
+        let relationships = RelationshipParser()
+        if let numbering = zip.contents(of: "word/numbering.xml"),
+           !parse(numbering, delegate: definitions, limit: 8 * 1024 * 1024) { return nil }
+        if let data = zip.contents(of: "word/_rels/document.xml.rels"),
+           !parse(data, delegate: relationships, limit: 4 * 1024 * 1024) { return nil }
+        guard !definitions.nums.isEmpty || !relationships.targets.isEmpty,
+              let document = zip.contents(of: "word/document.xml") else { return nil }
         let paragraphs = ParagraphParser()
+        paragraphs.targets = relationships.targets
         guard parse(document, delegate: paragraphs, limit: 32 * 1024 * 1024) else { return nil }
-        var counters: [Int: Int] = [:]
+        var counters: [Int: [Int: Int]] = [:]
         return paragraphs.paragraphs.map { para in
             var item: DocListItem?
-            if let id = para.numID, id != 0, para.level == 0,
+            if let id = para.numID, id != 0, (0...8).contains(para.level),
                let num = definitions.nums[id], let abstract = num.abstract,
-               let level = num.override ?? definitions.abstracts[abstract],
+               let level = num.overrides[para.level] ?? definitions.abstracts[abstract]?[para.level],
                let kind = level.kind {
-                let start = num.start ?? level.start
-                let index = counters[id] ?? start
+                let start = num.starts[para.level] ?? level.start
+                let index = counters[id]?[para.level] ?? start
                 if index <= 1_000_000 {
-                    item = DocListItem(kind: kind, index: kind == .bullet ? 1 : index, bullet: level.label)
-                    counters[id] = index + 1
+                    item = DocListItem(kind: kind, index: kind == .bullet ? 1 : index, bullet: level.label, level: para.level)
+                    counters[id] = counters[id]?.filter { $0.key < para.level } ?? [:]
+                    counters[id]?[para.level] = index + 1
                 }
             }
-            return Paragraph(text: para.text, item: item, isRTL: para.isRTL)
+            return Paragraph(text: para.text, item: item, isRTL: para.isRTL, links: para.links)
         }
     }
 
@@ -133,6 +151,7 @@ public enum DocxNumberingReader {
     }
 
     private struct Level {
+        let depth: Int
         var format = ""
         var label = ""
         var start = 1
@@ -140,7 +159,7 @@ public enum DocxNumberingReader {
         var kind: ListKind? {
             guard suffix == "tab" else { return nil }
             if format == "bullet", ["•", "◦", "▪", "–", "-"].contains(label) { return .bullet }
-            guard label == "%1." else { return nil }
+            guard label == "%\(depth + 1)." else { return nil }
             if format == "decimal" { return .decimal }
             if format == "hebrew1" { return .hebrew }
             return nil
@@ -148,12 +167,12 @@ public enum DocxNumberingReader {
     }
     private struct Num {
         var abstract: Int?
-        var start: Int?
-        var override: Level?
+        var starts: [Int: Int] = [:]
+        var overrides: [Int: Level] = [:]
     }
 
     private final class NumberingParser: NSObject, XMLParserDelegate {
-        var abstracts: [Int: Level] = [:]
+        var abstracts: [Int: [Int: Level]] = [:]
         var nums: [Int: Num] = [:]
         var stack: [String] = []
         var abstractID: Int?
@@ -173,9 +192,11 @@ public enum DocxNumberingReader {
             case "numbering/num/abstractNumId": if let id = numID { nums[id]?.abstract = integer(a) }
             case "numbering/num/lvlOverride": overrideLevel = integer(a, "ilvl")
             case "numbering/num/lvlOverride/startOverride":
-                if overrideLevel == 0, let id = numID { nums[id]?.start = integer(a).map { max(1, $0) } }
+                if let depth = overrideLevel, depth <= 8, let id = numID { nums[id]?.starts[depth] = integer(a).map { max(1, $0) } }
             case "numbering/abstractNum/lvl", "numbering/num/lvlOverride/lvl":
-                level = integer(a, "ilvl") == 0 && (numID == nil || overrideLevel == 0) ? Level() : nil
+                if let depth = integer(a, "ilvl"), depth <= 8, numID == nil || overrideLevel == depth {
+                    level = Level(depth: depth)
+                } else { level = nil }
             default:
                 guard stack.count >= 2, stack[stack.count - 2] == "lvl", level != nil else { return }
                 switch n {
@@ -190,8 +211,8 @@ public enum DocxNumberingReader {
         func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
             let path = stack.joined(separator: "/")
             switch path {
-            case "numbering/abstractNum/lvl": if let id = abstractID, let level { abstracts[id] = level }; level = nil
-            case "numbering/num/lvlOverride/lvl": if let id = numID, let level { nums[id]?.override = level }; level = nil
+            case "numbering/abstractNum/lvl": if let id = abstractID, let level { abstracts[id, default: [:]][level.depth] = level }; level = nil
+            case "numbering/num/lvlOverride/lvl": if let id = numID, let level { nums[id]?.overrides[level.depth] = level }; level = nil
             case "numbering/abstractNum": abstractID = nil
             case "numbering/num/lvlOverride": overrideLevel = nil
             case "numbering/num": numID = nil
@@ -201,8 +222,22 @@ public enum DocxNumberingReader {
         }
     }
 
+    private final class RelationshipParser: NSObject, XMLParserDelegate {
+        var targets: [String: URL] = [:]
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
+            guard name == "Relationship", namespaceURI == "http://schemas.openxmlformats.org/package/2006/relationships",
+                  a["Type"] == DocxWriter.rNS + "/hyperlink", a["TargetMode"] == "External",
+                  let id = a["Id"], let raw = a["Target"], let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(), ["https", "http", "mailto"].contains(scheme),
+                  scheme == "mailto" ? !url.path.isEmpty : !(url.host ?? "").isEmpty else { return }
+            targets[id] = url
+        }
+    }
+
     private final class ParagraphParser: NSObject, XMLParserDelegate {
-        struct Raw { var text = ""; var numID: Int?; var level = 0; var isRTL: Bool? }
+        struct Raw { var text = ""; var numID: Int?; var level = 0; var isRTL: Bool?; var links: [Link] = [] }
+        var targets: [String: URL] = [:]
+        var link: (depth: Int, start: Int, url: URL)?
         var paragraphs: [Raw] = []
         var stack: [String] = []
         var current: Raw?
@@ -215,6 +250,9 @@ public enum DocxNumberingReader {
                 current = Raw(); depth = stack.count
             }
             guard current != nil, stack.count > depth else { return }
+            if n == "hyperlink", link == nil, let id = val(a, "id"), let url = targets[id], let start = current?.text.utf16.count {
+                link = (stack.count, start, url)
+            }
             let path = Array(stack.dropFirst(depth))
             if path == ["pPr", "numPr", "numId"] { current?.numID = integer(a) }
             if path == ["pPr", "numPr", "ilvl"] { current?.level = integer(a) ?? -1 }
@@ -228,6 +266,12 @@ public enum DocxNumberingReader {
             if stack.last == "t", stack.count > depth { current?.text += string }
         }
         func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+            if stack.last == "hyperlink", let link, link.depth == stack.count {
+                if let end = current?.text.utf16.count, end > link.start {
+                    current?.links.append(Link(range: NSRange(location: link.start, length: end - link.start), url: link.url))
+                }
+                self.link = nil
+            }
             if stack.last == "p", stack.count == depth, let current {
                 paragraphs.append(current); self.current = nil
             }

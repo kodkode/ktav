@@ -368,3 +368,16 @@
 "This document is damaged, unsupported, or exceeds the safe size limit." = "This document is damaged, unsupported, or exceeds the safe size limit.";
 "The document could not be safely saved within the supported archive limits." = "The document could not be safely saved within the supported archive limits.";
 "Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting.";
+"Distribute Columns Evenly" = "Distribute Columns Evenly";
+"Edit Table" = "Edit Table";
+"First line (pt)" = "First line (pt)";
+"Hanging indent (pt)" = "Hanging indent (pt)";
+"Insert Column After" = "Insert Column After";
+"Insert Row Below" = "Insert Row Below";
+"Line spacing (×)" = "Line spacing (×)";
+"Narrow Column" = "Narrow Column";
+"Paragraph Options…" = "Paragraph Options…";
+"Space after (pt)" = "Space after (pt)";
+"Space before (pt)" = "Space before (pt)";
+"Use either a first-line or a hanging indent." = "Use either a first-line or a hanging indent.";
+"Widen Column" = "Widen Column";
