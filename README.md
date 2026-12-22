@@ -53,6 +53,8 @@ with a table, a numbered list in Hebrew letters, and a header and page numbers.
 
 ### Working with long documents
 
+- **File → Template Gallery** previews each template. Select a card and press Return or double-click it to create the document.
+- **References** groups the table of contents, footnotes, endnotes and notes sidebar. In narrower windows, **More Formatting** on Home keeps less common commands available.
 - **File → New from Template** opens a new project report, meeting notes document or formal letter in the interface language.
 - **View → Navigation Sidebar** lists Heading 1–3 paragraphs. Select an entry to jump to its text.
 - **Insert → Insert or Update Table of Contents** builds one contents block above the current paragraph. Run the command again after editing to refresh titles and page numbers. The DOCX contains a Word TOC field with Ktav's calculated page numbers. Refresh it in Word if the layout changes.
@@ -155,6 +157,8 @@ with Microsoft Word.
   for decimal, Hebrew and bullet lists. Compound labels such as 1.2.3, custom restart rules
   and mixed numbering formats may change on import.
 - **Edit Table** in the Format menu adds a row below the current cell or a column after it.
+  The **Table** tab appears when the cursor enters a cell. Tab moves forward and Shift-Tab
+  moves back. Tab in the final cell of a simple table adds a row, which you can undo with ⌘Z.
   Widen Column and Narrow Column trade space with a neighbor. Distribute Columns Evenly
   resets widths. These commands work on rectangular tables without merged or nested cells.
   Ktav lays columns out left-to-right. Simple DOCX tables retain relative column widths when

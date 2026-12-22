@@ -19,6 +19,7 @@ enum DocumentTemplate: Int, CaseIterable {
             let ps = NSMutableParagraphStyle()
             ps.headerLevel = style.headingLevel
             ps.baseWritingDirection = isHebrewUI ? .rightToLeft : .leftToRight
+            if isHebrewUI { ps.alignment = .right }
             ps.paragraphSpacingBefore = style.spaceBefore
             ps.paragraphSpacing = style.spaceAfter
             ps.lineHeightMultiple = style.lineHeightMultiple
@@ -58,8 +59,16 @@ enum DocumentTemplate: Int, CaseIterable {
 }
 
 extension AppDelegate {
+    @objc func showTemplateGallery(_ sender: Any?) {
+        TemplateGallery.shared.present { [weak self] in self?.createDocument(from: $0) }
+    }
+
     @objc func newFromTemplate(_ sender: NSMenuItem) {
         guard let template = DocumentTemplate(rawValue: sender.tag) else { return }
+        createDocument(from: template)
+    }
+
+    private func createDocument(from template: DocumentTemplate) {
         do {
             let controller = NSDocumentController.shared
             guard let doc = try controller.makeUntitledDocument(ofType: KtavFileFormat.docxUTI) as? KtavDocument else { return }

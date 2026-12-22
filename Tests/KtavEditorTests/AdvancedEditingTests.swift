@@ -73,6 +73,31 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertEqual(model(result).blocks.compactMap { if case .paragraph(let p) = $0 { return p.runs.compactMap(\.link).first }; return nil }, [url.absoluteString])
     }
 
+    func testCellTraversalAndUndoLastTab() throws {
+        editor.insertTable(rows: 2, columns: 2)
+        editor.insertText("שלום", replacementRange: editor.selectedRange())
+        let before = engine.textStorage.string
+        editor.insertTab(nil)
+        XCTAssertEqual(editor.currentCell?.startingColumn, 1)
+        editor.insertBacktab(nil)
+        XCTAssertEqual(editor.selectedRange().location, 0)
+        editor.insertBacktab(nil)
+        XCTAssertEqual(editor.selectedRange().location, 0)
+        for _ in 0..<3 { editor.insertTab(nil) }
+        XCTAssertEqual(editor.currentCell?.startingRow, 1)
+        XCTAssertEqual(editor.currentCell?.startingColumn, 1)
+        XCTAssertEqual(engine.textStorage.string, before)
+        let undo = try XCTUnwrap(editor.undoManager)
+        undo.removeAllActions()
+        undo.beginUndoGrouping()
+        editor.insertTab(nil)
+        undo.endUndoGrouping()
+        XCTAssertEqual(editor.currentCell?.startingRow, 2)
+        XCTAssertEqual(editor.currentCell?.startingColumn, 0)
+        undo.undo()
+        XCTAssertEqual(engine.textStorage.string, before)
+    }
+
     func testTableStructureAndResizeUndo() throws {
         editor.insertTable(rows: 2, columns: 2)
         editor.insertText("שלום", replacementRange: editor.selectedRange())

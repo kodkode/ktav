@@ -12,6 +12,44 @@ extension EditorTextView {
         return style.textBlocks.first as? NSTextTableBlock
     }
 
+    func canEditTable(tag: Int) -> Bool {
+        guard let cell = currentCell, isEditable, cell.rowSpan == 1, cell.columnSpan == 1,
+              let edit = TableEdit(rawValue: tag) else { return false }
+        switch edit {
+        case .rowBelow: return true
+        case .columnAfter: return cell.table.numberOfColumns < 63
+        default: return cell.table.numberOfColumns > 1
+        }
+    }
+
+    override func insertTab(_ sender: Any?) {
+        guard currentCell != nil else { super.insertTab(sender); return }
+        moveCell(backward: false)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        guard currentCell != nil else { super.insertBacktab(sender); return }
+        moveCell(backward: true)
+    }
+
+    private func moveCell(backward: Bool) {
+        guard let storage = textStorage, let cell = currentCell else { return }
+        let range = storage.range(of: cell, at: selectedRange().location)
+        guard range.location != NSNotFound, NSMaxRange(selectedRange()) <= NSMaxRange(range) else { return }
+        let next = backward ? range.location - 1 : NSMaxRange(range)
+        let table = storage.range(of: cell.table, at: range.location)
+        if NSLocationInRange(next, table) {
+            guard let style = storage.attribute(.paragraphStyle, at: next, effectiveRange: nil) as? NSParagraphStyle,
+                  let target = style.textBlocks.first as? NSTextTableBlock, target.table === cell.table else { return }
+            let part = storage.range(of: target, at: next)
+            guard part.location != NSNotFound else { return }
+            setSelectedRange(NSRange(location: part.location, length: 0))
+        } else if !backward, applyTableEdit(.rowBelow) {
+            setSelectedRange(NSRange(location: next, length: 0))
+        }
+        scrollRangeToVisible(selectedRange())
+    }
+
     @objc func editTable(_ sender: Any?) {
         guard let action = TableEdit(rawValue: Self.tag(of: sender)), applyTableEdit(action) else {
             NSSound.beep()

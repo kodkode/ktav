@@ -438,8 +438,8 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     static let canvasColor = NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(calibratedWhite: 0.17, alpha: 1)
-            : NSColor(calibratedWhite: 0.87, alpha: 1)
+            ? NSColor(srgbRed: 0.115, green: 0.125, blue: 0.145, alpha: 1)
+            : NSColor(srgbRed: 0.89, green: 0.905, blue: 0.925, alpha: 1)
     }
 
     /// Restrict drawing work to the visible vertical slice, including partial pages.

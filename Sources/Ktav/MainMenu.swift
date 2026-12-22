@@ -67,6 +67,7 @@ enum MainMenu {
     static func buildFileMenu(_ main: NSMenu) {
         let m = submenu(main, L("File"))
         add(m, L("New"), #selector(NSDocumentController.newDocument(_:)), "n")
+        add(m, L("Template Gallery…"), #selector(AppDelegate.showTemplateGallery(_:)))
         let templates = submenu(m, L("New from Template"))
         for template in DocumentTemplate.allCases {
             add(templates, template.title, #selector(AppDelegate.newFromTemplate(_:)), tag: template.rawValue)

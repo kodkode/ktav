@@ -20,9 +20,13 @@ final class StatusBarView: NSView {
         self.controller = controller
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 26))
         for l in [pageLabel, wordsLabel, charsLabel, directionLabel, zoomLabel] {
-            l.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            l.font = NSFont.systemFont(ofSize: 12)
             l.textColor = .secondaryLabelColor
             l.lineBreakMode = .byTruncatingTail
+        }
+        for label in [pageLabel, zoomLabel] {
+            label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            label.textColor = .labelColor
         }
         directionLabel.toolTip = L("Direction of the current paragraph. Change it with ⌃⌘→ / ⌃⌘← or Ctrl + Right/Left Shift.")
         zoomSlider.controlSize = .small

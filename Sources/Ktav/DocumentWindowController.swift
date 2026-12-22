@@ -107,7 +107,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
             separator.widthAnchor.constraint(equalTo: stack.widthAnchor),
             body.widthAnchor.constraint(equalTo: stack.widthAnchor),
             statusBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            statusBar.heightAnchor.constraint(equalToConstant: 26),
+            statusBar.heightAnchor.constraint(equalToConstant: 30),
         ])
 
         NotificationCenter.default.addObserver(self, selector: #selector(magnificationChanged(_:)),
@@ -393,10 +393,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     @objc func searchDocument(_ sender: Any?) { navigation.open(.search) }
     @objc func showNotes(_ sender: Any?) { navigation.open(.notes) }
 
-    @objc func insertNote(_ sender: NSMenuItem) {
+    @objc func insertNote(_ sender: Any?) {
         focusEditor()
         navigation.open(.notes)
-        engine.activeTextView?.showNote(sender.tag == 0 ? .footnote : .endnote)
+        engine.activeTextView?.showNote(EditorTextView.tag(of: sender) == 0 ? .footnote : .endnote)
     }
 
     // MARK: - Menu validation

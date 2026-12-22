@@ -1,12 +1,17 @@
 import AppKit
 import KtavCore
 
-/// A compact, Word-like ribbon: tabs (Home, Insert, Layout, Review, View), each with a row of
+/// A compact, Word-like ribbon: persistent tabs and contextual table tools, each with a row of
 /// controls. Every control routes through `DocumentWindowController.ribbonAction(_:)`, carrying
 /// the selector to perform in its `identifier`.
 final class RibbonView: NSView {
     private weak var controller: DocumentWindowController?
     private let tabs: NSSegmentedControl
+    private var compactHidden: [NSView] = []
+    private var overflow: NSPopUpButton!
+    private var compact: Bool?
+    private var extraHidden: [NSView] = []
+    private var overflowEntries: [(NSView, NSMenuItem)] = []
     private var rows: [NSStackView] = []
 
     // Controls that reflect the current selection
@@ -31,34 +36,55 @@ final class RibbonView: NSView {
 
     init(controller: DocumentWindowController) {
         self.controller = controller
-        tabs = NSSegmentedControl(labels: [L("Home"), L("Insert"), L("Layout"), L("Review"), L("View")],
+        tabs = NSSegmentedControl(labels: [L("Home"), L("Insert"), L("Layout"), L("Review"), L("View"), L("References")],
                                   trackingMode: .selectOne, target: nil, action: nil)
-        super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 76))
+        super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 84))
+        if isHebrewUI {
+            userInterfaceLayoutDirection = .rightToLeft
+            tabs.userInterfaceLayoutDirection = .rightToLeft
+        }
         tabs.target = self
         tabs.action = #selector(tabChanged(_:))
-        tabs.segmentStyle = .automatic
-        tabs.controlSize = .small
+        tabs.segmentStyle = .rounded
+        tabs.font = .systemFont(ofSize: 13, weight: .medium)
         build()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 76) }
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 84) }
 
     // MARK: - Building
 
     private func build() {
         tabs.translatesAutoresizingMaskIntoConstraints = false
         addSubview(tabs)
+        let tools = NSStackView(views: [
+            button("rectangle.grid.2x2", "+", L("Template Gallery…"), "showTemplateGallery:"),
+            button("sidebar.leading", "☰", L("Navigation Sidebar"), "toggleNavigation:"),
+            button("magnifyingglass", "⌕", L("Find"), "searchDocument:")
+        ])
+        if isHebrewUI { tools.userInterfaceLayoutDirection = .rightToLeft }
+        let pdf = button("square.and.arrow.up", "PDF", L("Export as PDF…"), "exportAsPDF:", label: "PDF")
+        for view in [tools, pdf] as [NSView] {
+            addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+            view.centerYAnchor.constraint(equalTo: tabs.centerYAnchor).isActive = true
+        }
         NSLayoutConstraint.activate([
-            tabs.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            pdf.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            tabs.topAnchor.constraint(equalTo: topAnchor, constant: 8),
             tabs.centerXAnchor.constraint(equalTo: centerXAnchor),
         ])
 
-        rows = [buildHomeRow(), buildInsertRow(), buildLayoutRow(), buildReviewRow(), buildViewRow()]
+        rows = [buildHomeRow(), buildInsertRow(), buildLayoutRow(), buildReviewRow(), buildViewRow(),
+                buildReferencesRow(), buildTableRow()]
         for row in rows {
             row.translatesAutoresizingMaskIntoConstraints = false
+            if isHebrewUI { row.userInterfaceLayoutDirection = .rightToLeft }
             row.orientation = .horizontal
+            row.setClippingResistancePriority(.defaultLow, for: .horizontal)
             row.spacing = 4
             row.alignment = .centerY
             row.detachesHiddenViews = true
@@ -67,12 +93,12 @@ final class RibbonView: NSView {
             NSLayoutConstraint.activate([
                 row.leadingAnchor.constraint(equalTo: leadingAnchor),
                 row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-                row.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 6),
+                row.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 10),
                 row.heightAnchor.constraint(equalToConstant: 32),
             ])
         }
         let saved = UserDefaults.standard.integer(forKey: Self.selectedTabKey)
-        select(tab: (0..<rows.count).contains(saved) ? saved : 0)
+        select(tab: (0..<tabs.segmentCount).contains(saved) ? saved : 0)
     }
 
     @objc private func tabChanged(_ sender: NSSegmentedControl) {
@@ -82,7 +108,7 @@ final class RibbonView: NSView {
     private func select(tab: Int) {
         tabs.selectedSegment = tab
         for (i, row) in rows.enumerated() { row.isHidden = i != tab }
-        UserDefaults.standard.set(tab, forKey: Self.selectedTabKey)
+        if tab < rows.count - 1 { UserDefaults.standard.set(tab, forKey: Self.selectedTabKey) }
     }
 
     // MARK: Control factories
@@ -102,10 +128,12 @@ final class RibbonView: NSView {
             b.imagePosition = .imageLeading
         } else if let image {
             b = NSButton(image: image, target: nil, action: nil)
+            b.widthAnchor.constraint(equalToConstant: 30).isActive = true
         } else {
             b = NSButton(title: fallback, target: nil, action: nil)
         }
-        b.bezelStyle = .texturedRounded
+        b.bezelStyle = .accessoryBarAction
+        b.font = .systemFont(ofSize: 12, weight: .medium)
         if toggle { b.setButtonType(.pushOnPushOff) }
         b.toolTip = shortcut.map { "\(tip) (\($0))" } ?? tip
         b.tag = tag
@@ -117,7 +145,8 @@ final class RibbonView: NSView {
     private func textButton(_ title: String, _ tip: String, _ selector: String, toggle: Bool = false,
                             shortcut: String? = nil) -> NSButton {
         let b = NSButton(title: title, target: nil, action: nil)
-        b.bezelStyle = .texturedRounded
+        b.bezelStyle = .accessoryBarAction
+        b.font = .systemFont(ofSize: 12, weight: .medium)
         if toggle { b.setButtonType(.pushOnPushOff) }
         b.toolTip = shortcut.map { "\(tip) (\($0))" } ?? tip
         b.setAccessibilityLabel(tip)
@@ -262,17 +291,103 @@ final class RibbonView: NSView {
             listButtons[0], listButtons[1], listButtons[2], outdent, indent, spacingPull, separators[5],
             clear,
         ]
-        let row = NSStackView(views: views)
-        // When the window is narrow, the least used controls disappear first.
-        let graded: [(NSView, Float)] = [
-            (clear, 500), (separators[5], 500), (spacingPull, 550), (strikeButton!, 600), (highlightPull, 650),
-            (listButtons[2], 700), (outdent, 720), (indent, 720), (stylePopup, 760), (separators[0], 760),
-        ]
-        for (view, priority) in graded {
-            row.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: priority), for: view)
+        compactHidden = [stylePopup, separators[0], strikeButton!, highlightPull, listButtons[2],
+                         outdent, indent, spacingPull, separators[5], clear]
+        extraHidden = [stylePopup, separators[0], strikeButton!, highlightPull]
+        overflow = pullDown(symbol: "ellipsis.circle", fallback: "…", tip: L("More Formatting"), items: [])
+        overflow.setAccessibilityLabel(L("More Formatting"))
+        for view in compactHidden {
+            if let popup = view as? NSPopUpButton {
+                let parent = NSMenuItem(title: popup.toolTip ?? "", action: nil, keyEquivalent: "")
+                let menu = NSMenu(title: parent.title)
+                for original in popup.itemArray.dropFirst(popup.pullsDown ? 1 : 0) {
+                    let item = original.copy() as! NSMenuItem
+                    if popup === stylePopup {
+                        item.identifier = popup.identifier
+                        item.action = popup.action
+                        item.target = controller
+                    }
+                    menu.addItem(item)
+                }
+                parent.submenu = menu
+                overflow.menu?.addItem(parent)
+                overflowEntries.append((view, parent))
+            } else if let control = view as? NSButton {
+                let item = NSMenuItem(title: control.toolTip ?? control.title, action: control.action, keyEquivalent: "")
+                item.identifier = control.identifier
+                item.target = controller
+                overflow.menu?.addItem(item)
+                overflowEntries.append((view, item))
+            }
         }
-        row.setClippingResistancePriority(.defaultLow, for: .horizontal)
-        return row
+        return NSStackView(views: views + [overflow])
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        dirtyRect.fill()
+        NSColor.controlBackgroundColor.withAlphaComponent(0.48).setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 46).fill()
+    }
+
+    override func layout() {
+        let narrow = bounds.width < 1180
+        if compact != narrow {
+            compact = narrow
+            for view in compactHidden where !extraHidden.contains(view) { view.isHidden = narrow }
+            overflow.isHidden = !narrow
+            for row in rows[1...2] {
+                for case let button as NSButton in row.arrangedSubviews where !(button is NSPopUpButton) && button.image != nil {
+                    button.imagePosition = narrow ? .imageOnly : .imageLeading
+                }
+            }
+        }
+        for view in extraHidden where view.isHidden != (bounds.width < 1010) {
+            view.isHidden = bounds.width < 1010
+        }
+        for (view, item) in overflowEntries where item.isHidden == view.isHidden {
+            item.isHidden = !view.isHidden
+        }
+        super.layout()
+    }
+
+    private func buildReferencesRow() -> NSStackView {
+        NSStackView(views: [
+            button("list.bullet.rectangle", "≡", L("Insert or Update Table of Contents"), "insertOrUpdateContents:", label: L("Table of Contents")),
+            separator(),
+            button("text.badge.plus", "¹", L("Footnote"), "insertNote:", label: L("Footnote")),
+            button("text.append", "i", L("Endnote"), "insertNote:", label: L("Endnote"), tag: 1),
+            button("note.text", "✎", L("Notes"), "showNotes:", label: L("Notes"))
+        ])
+    }
+
+    private func buildTableRow() -> NSStackView {
+        let commands: [(String, String, EditorTextView.TableEdit)] = [
+            ("rectangle.split.1x2", L("Insert Row Below"), .rowBelow),
+            ("rectangle.split.2x1", L("Insert Column After"), .columnAfter),
+            ("arrow.left.and.right", L("Widen Column"), .wider),
+            ("arrow.right.and.left", L("Narrow Column"), .narrower),
+            ("rectangle.split.3x1", L("Distribute Columns Evenly"), .distribute)
+        ]
+        return NSStackView(views: commands.map { symbol, title, action in
+            button(symbol, title, title, "editTable:", label: title, tag: action.rawValue)
+        })
+    }
+
+    private func updateTableTools() {
+        let index = rows.count - 1
+        guard let editor = controller?.engine.activeTextView, editor.currentCell != nil else {
+            if tabs.selectedSegment == index { select(tab: 0) }
+            if tabs.segmentCount > index { tabs.segmentCount = index }
+            return
+        }
+        if tabs.segmentCount == index {
+            tabs.segmentCount += 1
+            tabs.setLabel(L("Table"), forSegment: index)
+        }
+        for case let button as NSButton in rows[index].arrangedSubviews {
+            button.isEnabled = editor.canEditTable(tag: button.tag)
+        }
     }
 
     @objc private func fontMenuWillOpen(_ note: Notification) {
@@ -382,6 +497,7 @@ final class RibbonView: NSView {
     // MARK: - State
 
     func update(with s: FormattingState, document: KtavDocument?, mode: EditorViewMode, zoom: CGFloat) {
+        updateTableTools()
         if let i = StyleCatalog.all.firstIndex(where: { $0.id == (s.styleId ?? "Normal") }) {
             stylePopup.selectItem(at: i)
         }

@@ -857,13 +857,7 @@ final class EditorTextView: NSTextView {
             item.state = kind == mine ? .on : .off
             return isEditable
         case #selector(editTable(_:)):
-            guard let cell = currentCell, isEditable, cell.rowSpan == 1, cell.columnSpan == 1,
-                  let edit = TableEdit(rawValue: item.tag) else { return false }
-            switch edit {
-            case .rowBelow: return true
-            case .columnAfter: return cell.table.numberOfColumns < 63
-            default: return cell.table.numberOfColumns > 1
-            }
+            return canEditTable(tag: item.tag)
         case #selector(paragraphOptions(_:)), #selector(insertPageBreak(_:)), #selector(insertDate(_:)), #selector(insertHebrewDate(_:)),
              #selector(insertImageFromFile(_:)), #selector(insertLinkFromPanel(_:)), #selector(applyTextColor(_:)),
              #selector(applyHighlight(_:)), #selector(increaseIndent(_:)), #selector(decreaseIndent(_:)),
