@@ -47,11 +47,18 @@ public enum DocxNumberingReader {
         public let url: URL
     }
 
+    public struct Reference: Equatable, Sendable {
+        public let offset: Int
+        public let note: DocNote
+    }
+
     public struct Paragraph: Equatable, Sendable {
         public let text: String
         public let item: DocListItem?
         public let isRTL: Bool?
         public let links: [Link]
+        public let references: [Reference]
+        public let styleID: String?
     }
 
     public static func read(_ zip: ZipReader) -> [Paragraph]? {
@@ -61,9 +68,16 @@ public enum DocxNumberingReader {
            !parse(numbering, delegate: definitions, limit: 8 * 1024 * 1024) { return nil }
         if let data = zip.contents(of: "word/_rels/document.xml.rels"),
            !parse(data, delegate: relationships, limit: 4 * 1024 * 1024) { return nil }
-        guard !definitions.nums.isEmpty || !relationships.targets.isEmpty,
-              let document = zip.contents(of: "word/document.xml") else { return nil }
+        guard let document = zip.contents(of: "word/document.xml") else { return nil }
         let paragraphs = ParagraphParser()
+        for kind in DocNote.Kind.allCases {
+            if let part = zip.contents(of: "word/" + kind.rawValue + "s.xml") {
+                let reader = NoteReader(kind: kind)
+                if parse(part, delegate: reader, limit: 8 * 1024 * 1024) { paragraphs.notes[kind] = reader.notes }
+            }
+        }
+        if definitions.nums.isEmpty && relationships.targets.isEmpty && paragraphs.notes.isEmpty &&
+            document.range(of: Data("pStyle".utf8)) == nil { return nil }
         paragraphs.targets = relationships.targets
         guard parse(document, delegate: paragraphs, limit: 32 * 1024 * 1024) else { return nil }
         var counters: [Int: [Int: Int]] = [:]
@@ -81,7 +95,7 @@ public enum DocxNumberingReader {
                     counters[id]?[para.level] = index + 1
                 }
             }
-            return Paragraph(text: para.text, item: item, isRTL: para.isRTL, links: para.links)
+            return Paragraph(text: para.text, item: item, isRTL: para.isRTL, links: para.links, references: para.references, styleID: para.styleID)
         }
     }
 
@@ -235,7 +249,17 @@ public enum DocxNumberingReader {
     }
 
     private final class ParagraphParser: NSObject, XMLParserDelegate {
-        struct Raw { var text = ""; var numID: Int?; var level = 0; var isRTL: Bool?; var links: [Link] = [] }
+        struct Raw {
+            var text = ""
+            var numID: Int?
+            var level = 0
+            var isRTL: Bool?
+            var links: [Link] = []
+            var references: [Reference] = []
+            var styleID: String?
+        }
+        var notes: [DocNote.Kind: [Int: String]] = [:]
+        var remainingNoteBytes = 16 * 1024 * 1024
         var targets: [String: URL] = [:]
         var link: (depth: Int, start: Int, url: URL)?
         var paragraphs: [Raw] = []
@@ -254,6 +278,17 @@ public enum DocxNumberingReader {
                 link = (stack.count, start, url)
             }
             let path = Array(stack.dropFirst(depth))
+            if path == ["pPr", "pStyle"], let id = val(a), ["Heading1", "Heading2", "Heading3", "KtavContents"].contains(id) {
+                current?.styleID = id
+            }
+            if n == "footnoteReference" || n == "endnoteReference" {
+                let kind: DocNote.Kind = n == "footnoteReference" ? .footnote : .endnote
+                if let id = integer(a, "id"), let body = notes[kind]?[id], let offset = current?.text.utf16.count {
+                    guard body.utf8.count <= remainingNoteBytes else { parser.abortParsing(); return }
+                    remainingNoteBytes -= body.utf8.count
+                    current?.references.append(Reference(offset: offset, note: DocNote(kind: kind, text: body)))
+                }
+            }
             if path == ["pPr", "numPr", "numId"] { current?.numID = integer(a) }
             if path == ["pPr", "numPr", "ilvl"] { current?.level = integer(a) ?? -1 }
             if path == ["pPr", "bidi"] { current?.isRTL = !["0", "false", "off"].contains(val(a) ?? "1") }

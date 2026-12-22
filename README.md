@@ -51,6 +51,16 @@ with a table, a numbered list in Hebrew letters, and a header and page numbers.
 
 ## Features
 
+### Working with long documents
+
+- **File → New from Template** opens a new project report, meeting notes document or formal letter in the interface language.
+- **View → Navigation Sidebar** lists Heading 1–3 paragraphs. Select an entry to jump to its text.
+- **Insert → Insert or Update Table of Contents** builds one contents block above the current paragraph. Run the command again after editing to refresh titles and page numbers. The DOCX contains a Word TOC field with Ktav's calculated page numbers. Refresh it in Word if the layout changes.
+- **Insert → Footnote / Endnote** places a † or ‡ after the selection. Open **View → Notes** and double-click a note to edit or delete it. DOCX stores native references and plain note bodies. Complex note formatting can change. If imported text no longer matches, Ktav puts unmatched markers at the end. Printing, PDF and other formats collect both kinds of notes at the end.
+- **⇧⌘F** opens sidebar search. Filter by case or whole words, select a result to replace it, or replace all matches in one undoable edit. Searches use literal text. Replacements that would remove note markers, attachments or paragraph breaks are blocked.
+
+### Editing and layout
+
 **Writing and formatting**: fonts (Hebrew-capable fonts listed first), sizes, bold, italic,
 underline, strikethrough, superscript and subscript, text and highlight colours, alignment,
 indents, line spacing, styles (Normal, Title, Subtitle, Heading 1–3, Quote, Code), Clear
@@ -127,7 +137,7 @@ with Microsoft Word.
   type ״ and ׳ substitutes. You can turn them on in Settings.
 - **Existing documents are protected.** Opening a `.docx`, `.doc`, `.odt` or web page that
   another app created uses Apple's importer. It keeps text, fonts, colours, paragraph formatting and
-  direction, lists, simple tables and images, and drops comments, tracked changes, footnotes, text
+  direction, lists, simple tables and images, and may lose comments, tracked changes, complex note formatting, text
   boxes, shapes and Word's own headers and footers. So the first time you edit such a file, Ktav
   asks before touching the original, the way TextEdit does, and lists features that may be lost:
   - **Duplicate** puts your edit into a copy and leaves the original unchanged.

@@ -16,6 +16,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
 
     let engine: PagedTextEngine
     let scrollView = NSScrollView()
+    lazy var navigation = NavigationSidebar(controller: self)
     private(set) var ribbon: RibbonView!
     private(set) var statusBar: StatusBarView!
     private var statsTask: Task<Void, Never>?
@@ -77,13 +78,18 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         let separator = NSBox()
         separator.boxType = .separator
 
-        let stack = NSStackView(views: [ribbon, separator, scrollView, statusBar])
+        let body = NSStackView(views: [navigation, scrollView])
+        body.orientation = .horizontal
+        body.alignment = .height
+        body.spacing = 0
+        body.detachesHiddenViews = true
+        let stack = NSStackView(views: [ribbon, separator, body, statusBar])
         stack.orientation = .vertical
         stack.spacing = 0
         stack.distribution = .fill
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
-        for v in [ribbon!, separator, scrollView, statusBar!] as [NSView] {
+        for v in [ribbon!, separator, body, statusBar!] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -99,7 +105,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             ribbon.widthAnchor.constraint(equalTo: stack.widthAnchor),
             separator.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            scrollView.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            body.widthAnchor.constraint(equalTo: stack.widthAnchor),
             statusBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
             statusBar.heightAnchor.constraint(equalToConstant: 26),
         ])
@@ -154,6 +160,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
 
     func engineTextDidChange(_ engine: PagedTextEngine) {
         scheduleStats()
+        navigation.scheduleReload()
         refreshFormatting()
         refreshStatus()
     }
@@ -164,6 +171,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         refreshFormatting()
         refreshStatus()
         scheduleStats(delay: 0)
+        navigation.scheduleReload()
     }
 
     func refreshFormatting() {
@@ -377,11 +385,26 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         alert.beginSheetModal(for: window)
     }
 
+    @objc func toggleNavigation(_ sender: Any?) {
+        if navigation.isHidden { navigation.open(.headings) }
+        else { focusEditor(); navigation.isHidden = true }
+    }
+
+    @objc func searchDocument(_ sender: Any?) { navigation.open(.search) }
+    @objc func showNotes(_ sender: Any?) { navigation.open(.notes) }
+
+    @objc func insertNote(_ sender: NSMenuItem) {
+        focusEditor()
+        navigation.open(.notes)
+        engine.activeTextView?.showNote(sender.tag == 0 ? .footnote : .endnote)
+    }
+
     // MARK: - Menu validation
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if window?.attachedSheet != nil { return false }   // nothing may change behind an open sheet
         switch item.action {
+        case #selector(toggleNavigation(_:)): item.state = navigation.isHidden ? .off : .on
         case #selector(setViewModePage(_:)): item.state = engine.mode == .page ? .on : .off
         case #selector(setViewModeDraft(_:)): item.state = engine.mode == .draft ? .on : .off
         case #selector(toggleRibbon(_:)): item.state = ribbon.isHidden ? .off : .on

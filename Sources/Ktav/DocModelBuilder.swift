@@ -159,7 +159,7 @@ enum DocModelBuilder {
 
         guard range.length > 0 else { return p }
         if let sid = text.attribute(.ktavStyle, at: range.location, effectiveRange: nil) as? String,
-           sid != "Normal", StyleCatalog.style(id: sid) != nil {
+           sid != "Normal", sid == "KtavContents" || StyleCatalog.style(id: sid) != nil {
             p.styleId = sid
         }
 
@@ -168,6 +168,18 @@ enum DocModelBuilder {
                 if let img = image(from: attachment, maxWidth: contentWidth) {
                     var run = DocRun(image: img)
                     apply(attrs, to: &run)
+                    p.runs.append(run)
+                }
+                return
+            }
+            if let body = attrs[.ktavNote] as? String {
+                for character in ns.substring(with: r) {
+                    var run = DocRun(String(character))
+                    apply(attrs, to: &run)
+                    if character == "†" || character == "‡" {
+                        run.link = nil
+                        run.note = DocNote(kind: character == "†" ? .footnote : .endnote, text: body)
+                    }
                     p.runs.append(run)
                 }
                 return

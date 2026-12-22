@@ -19,6 +19,7 @@ public struct DocxWriter {
     public func write(_ model: DocModel, now: Date = Date()) -> Data {
         let ctx = Context(model: model)
         let body = bodyXML(model, ctx)
+        addNoteParts(ctx)
 
         var zip = ZipWriter()
         let custom = customXML(model)
@@ -31,7 +32,7 @@ public struct DocxWriter {
         zip.add("word/styles.xml", string: stylesXML(model))
         zip.add("word/settings.xml", string: settingsXML(model))
         if !ctx.numbering.isEmpty { zip.add("word/numbering.xml", string: numberingXML(ctx)) }
-        for part in ctx.headerFooterParts { zip.add("word/\(part.file)", string: part.xml) }
+        for part in ctx.relatedParts { zip.add("word/\(part.file)", string: part.xml) }
         zip.add("word/_rels/document.xml.rels", string: documentRels(ctx))
         for img in ctx.images { zip.add("word/media/\(img.name)", data: img.data) }
         return zip.finalize()
@@ -47,9 +48,10 @@ public struct DocxWriter {
         let model: DocModel
         var rels: [Rel] = []
         var images: [Image] = []
-        var headerFooterParts: [Part] = []
+        var relatedParts: [Part] = []
         var nextRel = 10
         var nextDocPr = 1
+        var notes: [DocNote.Kind: [String]] = [:]
         var linkCache: [String: String] = [:]
         final class NumberingSequence {
             let id: Int
@@ -161,10 +163,19 @@ public struct DocxWriter {
         """
         var lastWasTable = false
         if model.blocks.isEmpty { x += "<w:p/>" }
-        for block in model.blocks {
+        func isContents(_ index: Int) -> Bool {
+            guard model.blocks.indices.contains(index), case .paragraph(let p) = model.blocks[index] else { return false }
+            return p.styleId == "KtavContents"
+        }
+        for (index, block) in model.blocks.enumerated() {
             switch block {
             case .paragraph(let p):
-                x += paragraphXML(p, ctx, contentWidth: model.page.contentWidth)
+                // Keep the visible contents as the cached result of a Word TOC field.
+                // Leave the title outside the field so updating it in Word keeps the title.
+                let entry = isContents(index) && isContents(index - 1)
+                x += paragraphXML(p, ctx, contentWidth: model.page.contentWidth,
+                                  startContents: entry && !isContents(index - 2),
+                                  endContents: entry && !isContents(index + 1))
                 lastWasTable = false
             case .table(let t):
                 ctx.activeNumbering = nil
@@ -179,9 +190,12 @@ public struct DocxWriter {
         return x
     }
 
-    func paragraphXML(_ p: DocParagraph, _ ctx: Context, contentWidth: Double) -> String {
+    func paragraphXML(_ p: DocParagraph, _ ctx: Context, contentWidth: Double, startContents: Bool = false, endContents: Bool = false) -> String {
         let numID = ctx.numberingID(for: p)
         var x = "<w:p>" + paragraphProperties(p, numID: numID)
+        if startContents {
+            x += #"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \o "1-3" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>"#
+        }
         let style = p.styleId.flatMap { StyleCatalog.style(id: $0) }
         var i = 0
         while i < p.runs.count {
@@ -199,6 +213,7 @@ public struct DocxWriter {
                 i += 1
             }
         }
+        if endContents { x += #"<w:r><w:fldChar w:fldCharType="end"/></w:r>"# }
         return x + "</w:p>"
     }
 
@@ -274,6 +289,11 @@ public struct DocxWriter {
     }
 
     func runXML(_ run: DocRun, _ ctx: Context, paragraphRTL: Bool, linkStyle: Bool, style: ParagraphStyleDefinition? = nil) -> String {
+        if let note = run.note {
+            ctx.notes[note.kind, default: []].append(note.text)
+            let id = ctx.notes[note.kind]?.count ?? 1
+            return "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/></w:rPr><w:\(note.kind.rawValue)Reference w:id=\"\(id)\"/></w:r>"
+        }
         switch run.content {
         case .image(let img):
             return "<w:r>\(runProperties(run, rtl: false, hebrew: false, linkStyle: false, style: style))\(drawingXML(img, ctx))</w:r>"
@@ -451,7 +471,7 @@ public struct DocxWriter {
 
     func addHeaderFooterPart(header: Bool, first: Bool, _ model: DocModel, _ ctx: Context) -> String {
         let kind = header ? "header" : "footer"
-        let n = ctx.headerFooterParts.filter { $0.file.hasPrefix(kind) }.count + 1
+        let n = ctx.relatedParts.filter { $0.file.hasPrefix(kind) }.count + 1
         let file = "\(kind)\(n).xml"
         let root = header ? "w:hdr" : "w:ftr"
         let slots = first ? ["", "", ""] : Self.slotTemplates(model.headerFooter, header: header)
@@ -487,7 +507,7 @@ public struct DocxWriter {
         <\(root) xmlns:w="\(Self.wNS)" xmlns:r="\(Self.rNS)">\(p)</\(root)>
         """
         let contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.\(kind)+xml"
-        ctx.headerFooterParts.append(.init(file: file, xml: xml, contentType: contentType))
+        ctx.relatedParts.append(.init(file: file, xml: xml, contentType: contentType))
         return ctx.addRel(type: kind, target: file)
     }
 
@@ -511,7 +531,7 @@ public struct DocxWriter {
         if !ctx.numbering.isEmpty {
             x += "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
         }
-        for part in ctx.headerFooterParts {
+        for part in ctx.relatedParts {
             x += "<Override PartName=\"/word/\(part.file)\" ContentType=\"\(part.contentType)\"/>"
         }
         if hasCustomProperties {
@@ -609,6 +629,7 @@ public struct DocxWriter {
         <w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style>\
         <w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>
         """
+        x += "<w:style w:type=\"paragraph\" w:styleId=\"KtavContents\"><w:name w:val=\"Ktav Contents\"/><w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/></w:style>"
         for s in StyleCatalog.all where s.id != "Normal" {
             let builtInName: String
             switch s.id {

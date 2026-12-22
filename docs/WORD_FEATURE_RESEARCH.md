@@ -19,10 +19,10 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | **Draw** | Ink and pen tools | ❌ |
 | **Design** | Themes, document formatting sets, watermark, page colour, page borders | ❌ (styles only) |
 | **Layout** | Margins, orientation, size, columns, breaks, line numbers, hyphenation, indent/spacing | **Layout** ribbon tab |
-| **References** | TOC, footnotes, citations, captions, index, table of authorities | ❌ (planned TOC) |
+| **References** | TOC, footnotes, citations, captions, index, table of authorities | Insert menu for contents, footnotes and endnotes |
 | **Mailings** | Envelopes, labels, mail merge | ❌ |
 | **Review** | Spelling, thesaurus, word count, translate, comments, track changes, compare, protect | **Review** tab: spelling, word count, find/replace, read aloud |
-| **View** | Read mode, print layout, web layout, outline, draft, ruler, gridlines, navigation pane, zoom, split, macros | **View** tab: Page Layout / Draft, zoom, ruler, formatting marks |
+| **View** | Read mode, print layout, web layout, outline, draft, ruler, gridlines, navigation pane, zoom, split, macros | Page Layout / Draft, zoom, ruler, formatting marks and navigation sidebar |
 
 ## 2. Core editing and formatting
 
@@ -40,7 +40,7 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | Clear formatting | ✅ | ✅ | |
 | Bulleted & numbered lists | ✅ | ✅ | Return continues the list and renumbers items below; native decimal, Hebrew and bullet numbering in DOCX |
 | Multilevel lists | ✅ | 🟡 | Increase/Decrease Indent supports nine levels with individual counters. Compound labels and custom restart rules are limited |
-| Find & Replace (incl. regex/wildcards) | ✅ | ✅ | macOS find bar: case, whole word, regular expressions |
+| Find & Replace (incl. regex/wildcards) | ✅ | ✅ | macOS find bar plus literal sidebar results with case and whole-word filters |
 | Undo/redo | ✅ | ✅ | Unlimited |
 | Autocorrect / text replacement | ✅ | ✅ | macOS text replacements |
 | Spelling and grammar | ✅ | ✅ | macOS spell checker; Hebrew if installed in macOS |
@@ -77,8 +77,8 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | Symbols | ✅ | ✅ | Niqqud palette, Hebrew punctuation, RLM/LRM marks, plus the macOS emoji & symbols viewer |
 | Shapes, SmartArt, charts, text boxes, WordArt | ✅ | ❌ | |
 | Equations | ✅ | ❌ | |
-| Footnotes / endnotes | ✅ | ❌ | |
-| Table of contents | ✅ | ❌ | |
+| Footnotes / endnotes | ✅ | 🟡 | Native DOCX references with plain note text. Sidebar editing and grouped notes at the end of print and PDF output. |
+| Table of contents | ✅ | 🟡 | Generate or refresh from Heading 1–3. Word TOC field with cached entries in DOCX. |
 | Comments, track changes, compare | ✅ | ❌ | |
 | Mail merge, macros (VBA), add-ins | ✅ | ❌ | |
 | Real-time co-authoring / OneDrive | ✅ | ❌ | Files can live in iCloud Drive/Dropbox like any file |
@@ -119,7 +119,7 @@ Word's RTL support has several parts, all of them needed to write Hebrew comfort
 
 **Reading .docx limits:** Apple's importer keeps text, fonts, colours, paragraph formatting and
 direction, lists, simple tables and images. It drops Word's headers/footers, comments, tracked
-changes, footnotes, text boxes, shapes and section layouts.
+changes, text boxes, shapes and section layouts. Ktav separately reads basic DOCX notes and heading styles.
 
 Ktav protects files that other apps made. Before importing a .docx, it looks inside the file: it
 checks which app saved it last, and whether it has comments, tracked changes, footnotes, fields and

@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             (L("Line break"), "⇧↩"),
             (L("Insert link"), "⌘K"),
             (L("Find / Find and replace"), "⌘F / ⌥⌘F"),
+            (L("Search in Sidebar"), "⇧⌘F"),
             (L("Heading 1…3"), "⌥⌘1…3"),
             (L("Normal style"), "⌥⌘0"),
             (L("Show formatting marks"), "⌘8"),

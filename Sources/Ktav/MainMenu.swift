@@ -67,6 +67,10 @@ enum MainMenu {
     static func buildFileMenu(_ main: NSMenu) {
         let m = submenu(main, L("File"))
         add(m, L("New"), #selector(NSDocumentController.newDocument(_:)), "n")
+        let templates = submenu(m, L("New from Template"))
+        for template in DocumentTemplate.allCases {
+            add(templates, template.title, #selector(AppDelegate.newFromTemplate(_:)), tag: template.rawValue)
+        }
         add(m, L("Open…"), #selector(NSDocumentController.openDocument(_:)), "o")
         let recent = submenu(m, L("Open Recent"))
         add(recent, L("Clear Menu"), #selector(NSDocumentController.clearRecentDocuments(_:)))
@@ -103,6 +107,7 @@ enum MainMenu {
         let find = submenu(m, L("Find"))
         add(find, L("Find…"), #selector(NSResponder.performTextFinderAction(_:)), "f", tag: NSTextFinder.Action.showFindInterface.rawValue)
         add(find, L("Find and Replace…"), #selector(NSResponder.performTextFinderAction(_:)), "f", [.command, .option], tag: NSTextFinder.Action.showReplaceInterface.rawValue)
+        add(find, L("Search in Sidebar"), #selector(DocumentWindowController.searchDocument(_:)), "f", [.command, .shift])
         add(find, L("Find Next"), #selector(NSResponder.performTextFinderAction(_:)), "g", tag: NSTextFinder.Action.nextMatch.rawValue)
         add(find, L("Find Previous"), #selector(NSResponder.performTextFinderAction(_:)), "g", [.command, .shift], tag: NSTextFinder.Action.previousMatch.rawValue)
         add(find, L("Use Selection for Find"), #selector(NSResponder.performTextFinderAction(_:)), "e", tag: NSTextFinder.Action.setSearchString.rawValue)
@@ -147,6 +152,10 @@ enum MainMenu {
         add(m, L("Table…"), #selector(DocumentWindowController.showInsertTable(_:)))
         add(m, L("Image…"), #selector(EditorTextView.insertImageFromFile(_:)))
         add(m, L("Link…"), #selector(EditorTextView.insertLinkFromPanel(_:)), "k")
+        m.addItem(.separator())
+        add(m, L("Insert or Update Table of Contents"), #selector(DocumentWindowController.insertOrUpdateContents(_:)))
+        add(m, L("Footnote"), #selector(DocumentWindowController.insertNote(_:)), tag: 0)
+        add(m, L("Endnote"), #selector(DocumentWindowController.insertNote(_:)), tag: 1)
         m.addItem(.separator())
         add(m, L("Date"), #selector(EditorTextView.insertDate(_:)))
         add(m, L("Hebrew Date"), #selector(EditorTextView.insertHebrewDate(_:)))
@@ -275,6 +284,8 @@ enum MainMenu {
         add(m, L("Actual Size"), #selector(DocumentWindowController.zoomActualSize(_:)), "0")
         add(m, L("Fit Page Width"), #selector(DocumentWindowController.zoomFitWidth(_:)))
         m.addItem(.separator())
+        add(m, L("Navigation Sidebar"), #selector(DocumentWindowController.toggleNavigation(_:)))
+        add(m, L("Notes"), #selector(DocumentWindowController.showNotes(_:)))
         add(m, L("Show Ribbon"), #selector(DocumentWindowController.toggleRibbon(_:)), "r", [.command, .option])
         add(m, L("Show Ruler"), #selector(NSText.toggleRuler(_:)), "r", [.command, .control])
         add(m, L("Show Formatting Marks"), #selector(DocumentWindowController.toggleFormattingMarks(_:)), "8")

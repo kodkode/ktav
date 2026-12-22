@@ -88,6 +88,13 @@ public struct DocImage: Equatable, Sendable {
     }
 }
 
+public struct DocNote: Hashable, Sendable {
+    public enum Kind: String, CaseIterable, Sendable { case footnote, endnote }
+    public let kind: Kind
+    public let text: String
+    public init(kind: Kind, text: String) { self.kind = kind; self.text = text }
+}
+
 public struct DocRun: Equatable, Sendable {
     public enum Content: Equatable, Sendable {
         /// Text; may contain "\t" (tab), "\u{2028}" (line break) and "\u{000C}" (page break).
@@ -106,13 +113,14 @@ public struct DocRun: Equatable, Sendable {
     public var highlightHex: String?
     public var verticalAlign = 0           // 1 superscript, -1 subscript
     public var link: String?
+    public var note: DocNote?
 
     public init(_ text: String) { content = .text(text) }
     public init(image: DocImage) { content = .image(image) }
 
     /// Same formatting (ignoring content)?
     public func sameFormatting(as o: DocRun) -> Bool {
-        fontFamily == o.fontFamily && fontSize == o.fontSize && bold == o.bold && italic == o.italic &&
+        note == nil && o.note == nil && fontFamily == o.fontFamily && fontSize == o.fontSize && bold == o.bold && italic == o.italic &&
         underline == o.underline && strikethrough == o.strikethrough && colorHex == o.colorHex &&
         highlightHex == o.highlightHex && verticalAlign == o.verticalAlign && link == o.link
     }

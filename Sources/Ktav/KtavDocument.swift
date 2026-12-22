@@ -368,7 +368,8 @@ final class KtavDocument: NSDocument {
     override func write(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
                         originalContentsURL absoluteOriginalContentsURL: URL?) throws {
         let format = KtavFileFormat.from(typeName: typeName, url: url)
-        let snapshot = NSAttributedString(attributedString: textStorage)
+        let snapshot = format == .docx ? NSAttributedString(attributedString: textStorage)
+                                       : DocumentNotes.flattened(textStorage)
         let range = NSRange(location: 0, length: snapshot.length)
 
         switch format {
@@ -420,7 +421,7 @@ final class KtavDocument: NSDocument {
 
     /// An off-screen, fully paginated copy of the document for printing / PDF export.
     func makePrintEngine() throws -> PagedTextEngine {
-        let copy = NSTextStorage(attributedString: textStorage)
+        let copy = NSTextStorage(attributedString: DocumentNotes.flattened(textStorage))
         let engine = PagedTextEngine(textStorage: copy, geometry: geometry, headerFooter: headerFooter,
                                      bodyFontFamily: bodyFontFamily, bodyFontSize: bodyFontSize, interactive: false)
         // The non-interactive engine paginates during initialization.
