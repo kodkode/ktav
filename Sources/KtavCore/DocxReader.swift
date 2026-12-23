@@ -233,7 +233,7 @@ final class DocxReadSession {
         if let settings = ktavHeaderFooterSettings() {
             model.headerFooter = settings
             let appPath = DocxPackage.first(rootRels, kind: "extended-properties")?.target ?? "docProps/app.xml"
-            if let app = package.data(appPath), PropertiesParser.parse(app).application?.hasPrefix("Ktav") == true {
+            if let app = package.data(appPath), PropertiesParser.parse(app).application == DocxWriter.applicationName {
                 ktavOwnHeaders = true
             }
         }
@@ -302,7 +302,7 @@ final class DocxReadSession {
         let path = DocxPackage.first(rootRels, kind: "custom-properties")?.target ?? "docProps/custom.xml"
         guard let data = package.data(path),
               let json = PropertiesParser.parse(data).properties[DocxWriter.headerFooterProperty] else { return nil }
-        return try? JSONDecoder().decode(HeaderFooterSettings.self, from: Data(json.utf8))
+        return (try? JSONDecoder().decode(HeaderFooterSettings.self, from: Data(json.utf8)))?.validatedForDocument
     }
 
     /// The `w:sectPr` elements of the body in document order (as `readBlocks` meets them).

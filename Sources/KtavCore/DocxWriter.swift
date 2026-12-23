@@ -272,7 +272,8 @@ public struct DocxWriter {
     static func tw(_ points: Double) -> Int { clampedInt(points * 20, -31680, 31680) }
     /// Points → twips for widths (non-negative).
     static func twWidth(_ points: Double) -> Int { clampedInt(points * 20, 0, 31680) }
-    static func halfPoints(_ points: Double) -> Int { clampedInt(points * 2, 2, 3276) }
+    /// Font sizes; one that isn't a number becomes 12 pt, not Word's smallest.
+    static func halfPoints(_ points: Double) -> Int { points.isFinite ? clampedInt(points * 2, 2, 3276) : 24 }
     static func emu(_ points: Double) -> Int { clampedInt(points * 12700, 12700, 2_147_483_647) }
 
     /// "#ff0000" / "FF0000" → "FF0000"; nil for "auto", empty or malformed values.
@@ -402,6 +403,8 @@ public struct DocxWriter {
     /// Name of the custom document property that stores Ktav's header/footer settings, so a .docx
     /// keeps them when it is emailed or synced (Word preserves custom properties as well).
     public static let headerFooterProperty = "KtavHeaderFooter"
+    /// `Application` in docProps/app.xml: exactly what every version of Ktav has written.
+    public static let applicationName = "Ktav"
 
     func customXML(_ model: DocModel) -> String? {
         guard !model.headerFooter.isDefault,
@@ -444,7 +447,7 @@ public struct DocxWriter {
     /// `Application` = "Ktav" tells Ktav that it wrote the file (see `DocxInfo.writtenByKtav`).
     let appXML = """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-    <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Ktav</Application></Properties>
+    <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>\(DocxWriter.applicationName)</Application></Properties>
     """
 
     /// settings.xml, children in CT_Settings order.

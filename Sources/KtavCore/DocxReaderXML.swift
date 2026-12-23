@@ -185,6 +185,8 @@ final class XNode {
 ///   namespace declarations in scope (with the conventional prefixes as a fallback).
 /// * `mc:AlternateContent` is resolved while parsing: it is replaced by the content of the first
 ///   `mc:Choice` whose required namespaces are understood, else by `mc:Fallback`.
+/// * A document type declaration is refused (packages must not have one): no entity is ever
+///   defined, so none can expand to something huge or point outside the file.
 /// * Elements nested deeper than `maxDepth` are skipped, so later recursive walks are bounded.
 final class XMLDOMBuilder: NSObject, XMLParserDelegate {
     static let maxDepth = 160
@@ -196,10 +198,12 @@ final class XMLDOMBuilder: NSObject, XMLParserDelegate {
     private(set) var failed = false
 
     static func parse(_ data: Data) -> XNode? {
+        let data = sanitized(data)
+        guard !hasDocumentType(data) else { return nil }
         let builder = XMLDOMBuilder()
         // Streamed input: libxml2 refuses a single chunk larger than ~10 MB (big documents'
         // document.xml), but parses any size when the data arrives as a stream.
-        let parser = XMLParser(stream: InputStream(data: sanitized(data)))
+        let parser = XMLParser(stream: InputStream(data: data))
         parser.shouldProcessNamespaces = true
         parser.shouldReportNamespacePrefixes = true
         parser.shouldResolveExternalEntities = false
@@ -207,6 +211,39 @@ final class XMLDOMBuilder: NSObject, XMLParserDelegate {
         let ok = parser.parse()
         guard ok, !builder.failed, let root = builder.root else { return nil }
         return root
+    }
+
+    /// A document type declaration (`<!DOCTYPE …>`) before the root element. `data` is what the
+    /// parser gets: UTF-8 (see `sanitized`).
+    static func hasDocumentType(_ data: Data) -> Bool {
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            let b = raw.bindMemory(to: UInt8.self), n = raw.count
+            func find(_ s: StaticString, from start: Int) -> Int? {
+                let count = s.utf8CodeUnitCount
+                var k = start
+                while k + count <= n {
+                    if memcmp(b.baseAddress! + k, s.utf8Start, count) == 0 { return k + count }
+                    k += 1
+                }
+                return nil
+            }
+            var i = 0
+            while i < n {
+                guard b[i] == 0x3C else { i += 1; continue }                    // '<'
+                guard i + 1 < n else { return false }
+                if b[i + 1] == 0x3F {                                           // "<?…?>"
+                    guard let end = find("?>", from: i + 2) else { return false }
+                    i = end
+                } else if b[i + 1] == 0x21 {                                    // "<!--…-->", else a declaration
+                    guard i + 3 < n, b[i + 2] == 0x2D, b[i + 3] == 0x2D else { return true }
+                    guard let end = find("-->", from: i + 4) else { return false }
+                    i = end
+                } else {
+                    return false                                                // the root element
+                }
+            }
+            return false
+        }
     }
 
     /// XML bytes that are safe to hand to `XMLParser`: always UTF-8 without a misleading encoding
@@ -217,6 +254,14 @@ final class XMLDOMBuilder: NSObject, XMLParserDelegate {
         let head = [UInt8](data.prefix(4))
         if head.count >= 2 && ((head[0] == 0xFF && head[1] == 0xFE) || (head[0] == 0xFE && head[1] == 0xFF)) {
             guard let s = String(data: data, encoding: .utf16) else { return Data() }
+            return Data(withoutDeclaration(s).utf8)
+        }
+        if head.contains(0) {
+            // UTF-16 without a byte order mark ("<" and a zero byte). No other XML has zero bytes
+            // here that `XMLParser` should be left to guess about (UTF-32).
+            let encoding: String.Encoding? = head.count == 4 && head[1] == 0 && head[2] != 0 ? .utf16LittleEndian
+                : head.count == 4 && head[0] == 0 && head[1] != 0 ? .utf16BigEndian : nil
+            guard let encoding, let s = String(data: data, encoding: encoding) else { return Data() }
             return Data(withoutDeclaration(s).utf8)
         }
         let declared = declaredEncoding(data)

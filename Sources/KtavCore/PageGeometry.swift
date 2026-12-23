@@ -108,5 +108,5 @@ public struct PageGeometry: Codable, Equatable, Sendable {
     }
 
     /// Twentieths of a point, the unit used by DOCX for page size and margins.
-    public static func twips(_ points: Double) -> Int { Int((points * 20).rounded()) }
+    public static func twips(_ points: Double) -> Int { DocxWriter.tw(points) }
 }

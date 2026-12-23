@@ -34,7 +34,7 @@ public enum ListMarker {
         let rest = paragraph.dropFirst()
         guard let tabIdx = rest.firstIndex(of: "\t") else { return nil }
         let marker = String(rest[rest.startIndex..<tabIdx])
-        guard !marker.isEmpty, marker.count <= 8 else { return nil }
+        guard !marker.isEmpty, marker.count <= 16 else { return nil }
         let prefixLen = 2 + marker.utf16.count
 
         if marker == "•" || marker == "◦" || marker == "▪" || marker == "–" || marker == "-" {
@@ -47,11 +47,27 @@ public enum ListMarker {
         }
         // Only canonical Hebrew numerals count ("יא", "טו"); an ordinary word such as "הערה." is
         // not a list marker.
-        if !body.isEmpty, body.unicodeScalars.allSatisfy({ (0x05D0...0x05EA).contains($0.value) }),
-           let n = hebrewValue(body), HebrewNumerals.letters(n) == body {
+        if let n = canonicalHebrewNumber(body), HebrewNumerals.letters(n) == body {
             return ParsedListItem(kind: .hebrew, index: n, prefixUTF16Length: prefixLen)
         }
         return nil
+    }
+
+    /// The number Hebrew letters stand for, with a geresh after the thousands (as
+    /// `HebrewNumerals.letters` writes them): "ה׳תשפז" = 5787.
+    private static func canonicalHebrewNumber(_ s: String) -> Int? {
+        let groups = s.split(separator: "׳", omittingEmptySubsequences: false)
+        guard groups.count <= 3, !s.isEmpty else { return nil }
+        var total = 0
+        for (i, group) in groups.enumerated() {
+            let value: Int
+            if group.isEmpty && i > 0 { value = 0 }
+            else if let n = hebrewValue(String(group)), n < 1000 { value = n }
+            else { return nil }
+            total = total * 1000 + value
+            if total > 1_000_000 { return nil }
+        }
+        return total > 0 ? total : nil
     }
 
     static let letterValues: [Character: Int] = [

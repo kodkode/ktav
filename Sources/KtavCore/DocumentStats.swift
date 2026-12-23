@@ -21,21 +21,36 @@ public struct DocumentStats: Equatable, Sendable {
     }
 
     public static func compute(_ text: String) -> DocumentStats {
+        compute(text, cancelled: { false }) ?? DocumentStats()
+    }
+
+    /// The same count off the main actor. Cancelling the task stops it soon, even inside one long
+    /// paragraph; the result is then nil, never a partial count.
+    public static func computeInBackground(_ text: String) async -> DocumentStats? {
+        compute(text, cancelled: { Task.isCancelled })
+    }
+
+    /// nil when `cancelled` (asked every few thousand characters) returned true.
+    private static func compute(_ text: String, cancelled: () -> Bool) -> DocumentStats? {
         var stats = DocumentStats()
         var paragraph = ""
+        var processed = 0
         for c in text {
+            if processed & 4095 == 0, cancelled() { return nil }
+            processed += 1
             if isParagraphBreak(c) {
-                count(paragraph, into: &stats)
+                count(paragraph, into: &stats, cancelled: cancelled)
                 paragraph = ""
             } else {
                 paragraph.append(c)
             }
         }
-        count(paragraph, into: &stats)
-        return stats
+        count(paragraph, into: &stats, cancelled: cancelled)
+        return cancelled() ? nil : stats
     }
 
-    private static func count(_ paragraph: String, into stats: inout DocumentStats) {
+    /// Stops early when cancelled (the caller then drops the counts).
+    private static func count(_ paragraph: String, into stats: inout DocumentStats, cancelled: () -> Bool) {
         guard !paragraph.isEmpty else { return }
         var body = Substring(paragraph)
         if let item = ListMarker.parse(paragraph) {
@@ -60,7 +75,10 @@ public struct DocumentStats: Equatable, Sendable {
             inWord = false; wordHasHebrew = false; wordHasLatin = false; wordHasContent = false
         }
 
+        var processed = 0
         for c in body {
+            processed += 1
+            if processed & 4095 == 0, cancelled() { return }
             if c == objectReplacement { endWord(); continue }
             stats.characters += 1
             if c.isWhitespace {
