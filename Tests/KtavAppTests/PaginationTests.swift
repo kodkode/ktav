@@ -93,16 +93,51 @@ final class PaginationTests: XCTestCase {
         XCTAssertEqual(e.pageCount, 2)
         XCTAssertEqual(e.currentPageIndex(), 1)
         assertCoverage(e)
-        // (1.0 deletes "\f\n" with one key press, 2.0 with two: testInsertAndDeletePageBreaks. That
-        // is EditorTextView's business; here the break is selected.)
-        let pageBreak = NSRange(location: 7, length: 2)
-        XCTAssertEqual((e.textStorage.string as NSString).substring(with: pageBreak), "\u{c}\n")
-        tv.setSelectedRange(pageBreak)
+        // 1.0 deletes the break's two characters with one key press; 2.0, as in Word, first the
+        // paragraph mark, then the break (see also testInsertAndDeletePageBreaks).
+        tv.setSelectedRange(NSRange(location: 9, length: 0))
+        tv.deleteBackward(nil)
         tv.deleteBackward(nil)
         XCTAssertEqual(e.textStorage.string, "Englishשלום")
         XCTAssertEqual(tv.selectedRange().location, 7)
+        tv.insertPageBreak(nil)
+        XCTAssertEqual(e.textStorage.string, "English\u{c}\nשלום")
+        tv.setSelectedRange(NSRange(location: 7, length: 0))
+        tv.deleteForward(nil)
+        tv.deleteForward(nil)
+        XCTAssertEqual(e.textStorage.string, "Englishשלום")
         e.paginateFully()
         XCTAssertEqual(e.pageCount, 1)
+    }
+
+    /// 1.0 compared the markers in the text; in 2.0 they are drawn, so the items' numbers count.
+    func testListReturnAndBackspace() throws {
+        _ = NSApplication.shared
+        let doc = KtavDocument()
+        doc.makeWindowControllers()
+        let wc = try XCTUnwrap(doc.windowControllers.first as? DocumentWindowController)
+        defer { doc.updateChangeCount(.changeCleared); doc.close() }
+        doc.textStorage.setAttributedString(NSAttributedString(string: "שלום\nWorld", attributes: TextDefaults.typingAttributes()))
+        let tv = try XCTUnwrap(wc.engine.textViews.first)
+        /// Each paragraph as "marker|text"; no marker outside lists.
+        func rows() -> [String] {
+            let model = DocModelBuilder.build(from: doc.textStorage, geometry: PageGeometry(paper: .a4),
+                                              headerFooter: HeaderFooterSettings(), defaultFontFamily: "Arial", defaultFontSize: 12)
+            let paragraphs = model.blocks.compactMap { if case .paragraph(let p) = $0 { return p }; return nil } as [DocParagraph]
+            let markers = ListNumbering.markers(for: paragraphs.map { p in
+                p.list.flatMap { ref in model.lists.first { $0.id == ref.listId }.map { .init(list: $0, level: ref.level) } }
+            })
+            return zip(markers, paragraphs).map { ($0 ?? "") + "|" + $1.plainText }
+        }
+        tv.setSelectedRange(NSRange(location: 0, length: doc.textStorage.length))
+        tv.toggleList(.decimal)
+        tv.setSelectedRange(NSRange(location: 4, length: 0))
+        tv.insertNewline(nil)
+        XCTAssertEqual(rows(), ["1.|שלום", "2.|", "3.|World"])
+        tv.deleteBackward(nil)
+        // (1.0 restarted at 1. In 2.0 a paragraph outside the list doesn't interrupt its numbering,
+        // as in Word: see ListNumbering.markers.)
+        XCTAssertEqual(rows(), ["1.|שלום", "|", "2.|World"])
     }
 
     /// The caret after a page break at the very end is on the new page.
