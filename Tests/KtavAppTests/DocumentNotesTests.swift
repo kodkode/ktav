@@ -214,6 +214,34 @@ final class DocumentNotesTests: DocumentToolsTestCase {
         }
     }
 
+    /// Every page has a text view of its own; the numbers go on across them.
+    func testDeletingOnOnePageRenumbersTheNext() throws {
+        setParagraphs([paragraph("First page"), paragraph("\u{c}"), paragraph("Second page")])
+        editor.setNote(kind: .footnote, text: "B", range: end(of: "Second"))
+        editor.setNote(kind: .footnote, text: "A", range: end(of: "First"))
+        pump(0.3)
+        let views = controller.engine.textViews
+        XCTAssertEqual(views.count, 2)
+        XCTAssertEqual(marks, ["1", "2"])
+        let before = NSAttributedString(attributedString: storage)
+
+        controller.window?.makeFirstResponder(views[0])
+        views[0].setSelectedRange(NSRange(location: NSMaxRange(notes[0].range), length: 0))
+        views[0].deleteBackward(nil)
+        XCTAssertEqual(storage.string, "First page\n\u{c}\nSecond1 page")
+        XCTAssertEqual(notes.map(\.text), ["B"])
+        undo()
+        XCTAssertTrue(storage.isEqual(to: before), storage.string)
+
+        // From the second page's view: a note there, then its removal on the first page's.
+        let second = controller.engine.textViews[1]
+        controller.window?.makeFirstResponder(second)
+        second.setNote(kind: .footnote, text: "C", range: NSRange(location: storage.length, length: 0))
+        XCTAssertEqual(marks, ["1", "2", "3"])
+        undo()
+        XCTAssertTrue(storage.isEqual(to: before), storage.string)
+    }
+
     func testNumbersOfSeveralDigitsAreOneUnit() {
         setParagraphs([paragraph((1...12).map { "w\($0)x" }.joined(separator: " "))])
         for i in 1...12 { editor.setNote(kind: .footnote, text: "n\(i)", range: end(of: "w\(i)x")) }
