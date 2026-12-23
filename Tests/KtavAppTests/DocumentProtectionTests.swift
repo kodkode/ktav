@@ -134,6 +134,36 @@ final class DocumentProtectionTests: XCTestCase {
         XCTAssertFalse(try open(url, Self.docx).isForeignFile)
     }
 
+    /// Whatever made Ktav ask is gone from the file it writes: the next opening doesn't ask again.
+    func testAFileKtavSavedNeverAsks() throws {
+        let change = "w:id=\"1\" w:author=\"A\" w:date=\"2024-01-01T00:00:00Z\""
+        let run = "<w:r><w:t>text</w:t></w:r>"
+        let m = "xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\""
+        let v = "xmlns:v=\"urn:schemas-microsoft-com:vml\""
+        let sectionChange = "<w:sectPrChange \(change)><w:sectPr/></w:sectPrChange>"
+        let bodies: [String: String] = [
+            "insertion": Self.trackedBody,
+            "deletion": "<w:p>\(run)<w:del \(change)><w:r><w:delText>old</w:delText></w:r></w:del></w:p>",
+            "run change": "<w:p><w:r><w:rPr><w:b/><w:rPrChange \(change)><w:rPr/></w:rPrChange></w:rPr><w:t>a</w:t></w:r></w:p>",
+            "mark change": "<w:p><w:pPr><w:rPr><w:ins \(change)/><w:rPrChange \(change)><w:rPr/></w:rPrChange></w:rPr></w:pPr>\(run)</w:p>",
+            "paragraph change": "<w:p><w:pPr><w:jc w:val=\"center\"/><w:pPrChange \(change)><w:pPr/></w:pPrChange></w:pPr>\(run)</w:p>",
+            "section changes": "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>\(sectionChange)</w:sectPr></w:pPr>\(run)</w:p><w:p>\(run)</w:p><w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/>\(sectionChange)</w:sectPr>",
+            "table changes": "<w:tbl><w:tblPr><w:tblW w:w=\"0\" w:type=\"auto\"/><w:tblPrChange \(change)><w:tblPr/></w:tblPrChange></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:tblGridChange w:id=\"2\"><w:tblGrid/></w:tblGridChange></w:tblGrid><w:tr><w:trPr><w:cantSplit/><w:ins \(change)/><w:trPrChange \(change)><w:trPr/></w:trPrChange></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/><w:tcPrChange \(change)><w:tcPr/></w:tcPrChange></w:tcPr><w:p>\(run)</w:p></w:tc></w:tr></w:tbl><w:p>\(run)</w:p>",
+            "comment": "<w:p><w:commentRangeStart w:id=\"0\"/>\(run)<w:commentRangeEnd w:id=\"0\"/><w:r><w:commentReference w:id=\"0\"/></w:r></w:p>",
+            "equation": "<w:p>\(run)<m:oMath \(m)><m:r><m:t>x</m:t></m:r></m:oMath></w:p>",
+            "text box": "<w:p>\(run)<w:r><w:pict \(v)><v:shape><v:textbox><w:txbxContent><w:p>\(run)</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
+        ]
+        for (name, body) in bodies.sorted(by: { $0.key < $1.key }) {
+            let url = try file("\(name).docx", docxData(application: "Microsoft Office Word", body: body))
+            let doc = try open(url, Self.docx)
+            XCTAssertTrue(doc.isForeignFile, name)
+            if doc.isForeignFile { try chooseOverwrite(doc) }
+            XCTAssertNil(save(doc, to: url, .saveOperation), name)
+            let again = try open(url, Self.docx)
+            XCTAssertFalse(again.isForeignFile, "\(name): \(again.lossyEditError(context: .edit)?.localizedRecoverySuggestion ?? "")")
+        }
+    }
+
     func testSaveAsElsewhereEndsTheProtection() throws {
         let doc = try open(file("tracked.docx", docxData(application: "Word", body: Self.trackedBody)), Self.docx)
         let copy = directory.appendingPathComponent("mine.docx")
