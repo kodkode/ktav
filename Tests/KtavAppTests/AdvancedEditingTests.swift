@@ -50,6 +50,8 @@ final class AdvancedEditingTests: XCTestCase {
             setText(text)
             editor.setSelectedRange(NSRange(location: 0, length: text.utf16.count))
             editor.toggleList(kind)
+            let flat = markers()
+            XCTAssertEqual(flat, kind == .decimal ? ["1.", "2.", "3.", "4."] : ["א.", "ב.", "ג.", "ד."])
             let s = storage.mutableString
             let start = s.range(of: "שלום").location
             editor.setSelectedRange(NSRange(location: start, length: NSMaxRange(s.range(of: "Next")) - start))
@@ -57,13 +59,14 @@ final class AdvancedEditingTests: XCTestCase {
             let nested = listState(storage)
             XCTAssertEqual(nested.levels, [0, 1, 1, 0])
             // The nested items start again; the parent goes on.
-            XCTAssertEqual(markerIndexes(storage), [1, 1, 2, 2])
+            XCTAssertEqual(markers(), [flat[0]] + (kind == .decimal ? ["a.", "b."] : ["1.", "2."]) + [flat[1]])
+            XCTAssertEqual(nested.markers, markers())
             let restored = listState(try saveAndReopen().textStorage)
             XCTAssertEqual(restored.levels, nested.levels)
             XCTAssertEqual(restored.markers, nested.markers)
             editor.decreaseIndent(nil)
             XCTAssertEqual(listState(storage).levels, [0, 0, 0, 0])
-            XCTAssertEqual(markerIndexes(storage), [1, 2, 3, 4])
+            XCTAssertEqual(markers(), flat)
         }
     }
 
@@ -77,12 +80,13 @@ final class AdvancedEditingTests: XCTestCase {
         asOneEdit { editor.increaseIndent(nil) }
         let after = NSAttributedString(attributedString: storage)
         XCTAssertEqual(listState(after).levels, [0, 1, 0])
-        XCTAssertEqual(markerIndexes(after), [1, 1, 2])
+        XCTAssertEqual(markers(), ["1.", "a.", "2."])
         undoManager.undo()
         XCTAssertEqual(storage.string, before.string)
         XCTAssertEqual(model(storage), model(before))
         undoManager.redo()
         XCTAssertEqual(model(storage), model(after))
+        XCTAssertEqual(markers(), ["1.", "a.", "2."])
     }
 
     func testNestedReturnResumesParentNumbering() {
@@ -95,7 +99,7 @@ final class AdvancedEditingTests: XCTestCase {
         editor.insertNewline(nil)
         XCTAssertEqual(storage.string, "One\nTwo\n\nThree")
         XCTAssertEqual(listState(storage).levels, [0, 1, 1, 0])
-        XCTAssertEqual(markerIndexes(storage), [1, 1, 2, 2])
+        XCTAssertEqual(markers(), ["1.", "a.", "b.", "2."])
     }
 
     // MARK: - Links
@@ -152,17 +156,20 @@ final class AdvancedEditingTests: XCTestCase {
         }
         resetUndo()
         let full = storage.string
-        XCTAssertTrue(full.hasPrefix("א\nB\nC\nD\n"))
+        XCTAssertEqual(full, "א\nB\nC\nD\n\n")
         asOneEdit { editor.deleteTableColumns(nil) }
-        XCTAssertTrue(storage.string.hasPrefix("א\nC\n"))
-        XCTAssertFalse(storage.string.contains("B"))
+        XCTAssertEqual(storage.string, "א\nC\n\n")
         XCTAssertEqual(editor.currentTableCellBlock?.value(for: .width), 100)
         undoManager.undo()
         XCTAssertEqual(storage.string, full)
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         editor.deleteTableRows(nil)
-        XCTAssertTrue(storage.string.hasPrefix("C\nD\n"))
+        XCTAssertEqual(storage.string, "C\nD\n\n")
         XCTAssertEqual(editor.currentTableCellBlock?.startingRow, 0)
+        // 1.0 refused to delete the only row; 2.0 deletes the table, as Word does.
+        editor.deleteTableRows(nil)
+        XCTAssertEqual(storage.string, "\n")
+        XCTAssertNil(editor.currentTableCellBlock)
     }
 
     func testCellTraversalAndUndoLastTab() throws {
@@ -359,6 +366,89 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertEqual(enabled(), [false, false, false], "one column has no neighbour")
     }
 
+    func testParagraphSheetAndTableCommands() throws {
+        let settings = ParagraphSettings(style: editor.currentParagraphStyle, rightToLeft: false, contextualSpacing: false, containerWidth: 0)
+        let sheet = ParagraphSheet(settings: settings, units: KtavSettings.shared.units) { _, _ in }
+        let content = try XCTUnwrap(sheet.panel.contentView)
+        content.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(content.bounds.width, 300)
+        XCTAssertGreaterThan(content.bounds.height, 160)
+
+        func enabled(_ action: Selector) -> Bool { editor.validateMenuItem(NSMenuItem(title: "", action: action, keyEquivalent: "")) }
+        let below = #selector(EditorTextView.insertTableRowBelow(_:))
+        setText("Text")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        XCTAssertFalse(enabled(below))
+        editor.insertTable(rows: 1, columns: 2)
+        XCTAssertTrue(enabled(below))
+        XCTAssertTrue(enabled(#selector(EditorTextView.deleteTableColumns(_:))))
+        // 1.0 disabled it for the only row; in 2.0 it deletes the table.
+        XCTAssertTrue(enabled(#selector(EditorTextView.deleteTableRows(_:))))
+    }
+
+    /// The part of 1.0's testRibbonWidthsAndContext that 2.0's ribbon has too.
+    func testTableTabComesAndGoesWithTheCaret() throws {
+        let saved = UserDefaults.standard.object(forKey: "KtavRibbonTab")
+        defer { UserDefaults.standard.set(saved, forKey: "KtavRibbonTab") }
+        let ribbon = try XCTUnwrap(controller.ribbon)
+        setText("Text")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        controller.refreshAll()
+        let tabs = ribbon.visibleTabs.count
+        XCTAssertFalse(ribbon.tableTab.isAvailable)
+        editor.insertTable(rows: 2, columns: 2)
+        controller.refreshAll()
+        XCTAssertTrue(ribbon.tableTab.isAvailable)
+        XCTAssertEqual(ribbon.visibleTabs.count, tabs + 1)
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        controller.refreshAll()
+        XCTAssertFalse(ribbon.tableTab.isAvailable)
+        XCTAssertEqual(ribbon.visibleTabs.count, tabs)
+    }
+
+    // MARK: - While a header is edited
+
+    /// The commands act on the text being edited, never on the body behind it.
+    func testCommandsWhileEditingAHeader() throws {
+        pump(0.1)   // a new window focuses the body a moment after it opens
+        insertTable(rows: 1, columns: 2)
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let body = NSAttributedString(attributedString: storage)
+        controller.beginEditingHeaderFooter(.header)
+        pump(0.1)
+        let header = try XCTUnwrap(controller.engine.headerFooterEditorView)
+        XCTAssertTrue(controller.engine.activeTextView === header)
+        XCTAssertTrue(controller.window?.firstResponder === header)
+        let text = NSMutableAttributedString(string: "Head ", attributes: [.font: NSFont.systemFont(ofSize: 27)])
+        text.append(picture())
+        header.insertText(text, replacementRange: NSRange(location: 0, length: header.textStorage?.length ?? 0))
+        let headerStorage = try XCTUnwrap(header.textStorage)
+
+        // The body's caret is in a table, the header's isn't.
+        for name in ["widenTableColumn:", "narrowTableColumn:", "distributeTableColumns:"] {
+            XCTAssertFalse(controller.validateRibbonAction(NSSelectorFromString(name), tag: 0, represented: nil).0, name)
+            header.perform(NSSelectorFromString(name), with: nil)
+        }
+        let at = headerStorage.mutableString.range(of: "\u{fffc}")
+        XCTAssertEqual(at.length, 1)
+        header.setSelectedRange(at)
+        XCTAssertFalse(controller.validateRibbonAction(NSSelectorFromString("positionImage:"), tag: 1, represented: nil).0)
+        let before = headerStorage.string
+        header.positionImage(item(1))
+        XCTAssertEqual(headerStorage.string, before)
+
+        // Character styles work in the header too.
+        header.setSelectedRange(NSRange(location: 0, length: 4))
+        header.setCharacterAttribute(.foregroundColor, NSColor.red, actionName: "Color")
+        header.saveCharacterStyle(item(0))
+        header.setCharacterAttribute(.foregroundColor, NSColor.blue, actionName: "Color")
+        XCTAssertTrue(controller.validateRibbonAction(NSSelectorFromString("applyCharacterStyle:"), tag: 0, represented: nil).0)
+        header.applySavedCharacterStyle(item(0))
+        XCTAssertEqual(headerStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .red)
+        XCTAssertTrue(storage.isEqual(to: body), "the body changed")
+        controller.engine.endHeaderFooterEditing()
+    }
+
     // MARK: - Saved character styles
 
     func testReusableStylePreservesLink() throws {
@@ -524,6 +614,9 @@ final class AdvancedEditingTests: XCTestCase {
         text.append(NSAttributedString(string: "B"))
         storage.setAttributedString(text)
         XCTAssertEqual(try documentXML().components(separatedBy: "<w:drawing>").count, 3)
+        let reopened = try saveAndReopen().textStorage
+        XCTAssertEqual(reopened.string.filter { $0 == "\u{fffc}" }.count, 2)
+        XCTAssertNotNil(reopened.attribute(.attachment, at: 2, effectiveRange: nil))
         editor.setSelectedRange(NSRange(location: 1, length: 1))
         editor.positionImage(item(1))
         XCTAssertEqual(storage.string, "A\n\u{fffc}\n\u{fffc}B")
@@ -720,18 +813,16 @@ final class AdvancedEditingTests: XCTestCase {
         return (items.map { $0?.level }, ListNumbering.markers(for: items))
     }
 
-    /// Each item's number within its level (a level starts again after an item above it).
-    private func markerIndexes(_ text: NSAttributedString) -> [Int] {
-        let state = listState(text)
-        var seen: [Int: [String]] = [:]
-        return zip(state.levels, state.markers).map { level, marker in
-            let level = level ?? -1, marker = marker ?? ""
-            for deeper in seen.keys where deeper > level { seen[deeper] = nil }
-            // A marker already used in this run of the level would mean the number didn't go on.
-            XCTAssertFalse(seen[level]?.contains(marker) ?? false, "repeated marker \(marker)")
-            seen[level, default: []].append(marker)
-            return seen[level]!.count
+    /// The markers as drawn beside the paragraphs.
+    private func markers() -> [String?] {
+        var result: [String?] = []
+        let ns = storage.mutableString
+        var p = 0
+        while p < ns.length {
+            result.append((controller.engine.layoutManager as? KtavLayoutManager)?.marker(forParagraphAt: p))
+            p = NSMaxRange(ns.paragraphRange(for: NSRange(location: p, length: 0)))
         }
+        return result
     }
 
     private func resetUndo() {
