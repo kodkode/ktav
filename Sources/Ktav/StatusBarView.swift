@@ -8,6 +8,7 @@ final class StatusBarView: NSView {
     private weak var controller: DocumentWindowController?
     private let pageItem = StatusTextItem()
     private let wordsItem = StatusTextItem()
+    private let charactersItem = StatusTextItem()
     private let directionItem = StatusTextItem()
     private let printLayoutButton: StatusIconButton
     private let draftButton: StatusIconButton
@@ -32,6 +33,8 @@ final class StatusBarView: NSView {
 
         wordsItem.onClick = { [weak controller] _ in controller?.showWordCount(nil) }
         wordsItem.toolTip = L("Word Count")
+        charactersItem.onClick = { [weak controller] _ in controller?.showWordCount(nil) }
+        charactersItem.toolTip = L("Word Count")
         directionItem.toolTip = L("Direction of the current paragraph. Change it with ⌃⌘→ / ⌃⌘← or Ctrl + Right/Left Shift.")
         directionItem.onClick = { [weak controller] item in
             guard let controller else { return }
@@ -92,7 +95,7 @@ final class StatusBarView: NSView {
         zoomStack.spacing = 2
         zoomStack.userInterfaceLayoutDirection = .leftToRight
 
-        let stack = NSStackView(views: [pageItem, wordsItem, directionItem, spacer, printLayoutButton, draftButton, zoomStack])
+        let stack = NSStackView(views: [pageItem, wordsItem, charactersItem, directionItem, spacer, printLayoutButton, draftButton, zoomStack])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.distribution = .fill
@@ -100,7 +103,8 @@ final class StatusBarView: NSView {
         stack.setCustomSpacing(12, after: draftButton)
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        // When the window is narrow, the direction goes first, then the view buttons.
+        // When the window is narrow, the characters go first, then the direction and the view buttons.
+        stack.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: 500), for: charactersItem)
         stack.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: 600), for: directionItem)
         stack.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: 700), for: printLayoutButton)
         stack.setVisibilityPriority(NSStackView.VisibilityPriority(rawValue: 700), for: draftButton)
@@ -133,6 +137,7 @@ final class StatusBarView: NSView {
     func updateStats(_ s: DocumentStats) {
         // Plural-aware ("1 word", "מילה אחת") via Localizable.stringsdict.
         wordsItem.text = String.localizedStringWithFormat(L("%d words"), s.words)
+        charactersItem.text = String.localizedStringWithFormat(L("%d characters"), s.characters)
     }
 
     func updateZoom(_ zoom: CGFloat) {
