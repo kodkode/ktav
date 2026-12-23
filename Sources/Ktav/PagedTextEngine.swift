@@ -343,7 +343,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
     // MARK: Text views
 
     private func makeContainer(size: NSSize) -> NSTextContainer {
-        let container = NSTextContainer(size: size)
+        let container = PageTextContainer(size: size)
         container.widthTracksTextView = false
         container.heightTracksTextView = false
         container.lineFragmentPadding = 0
@@ -571,6 +571,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         // no overflow again.
         var safety = 0
         while safety < 20_000, addPageIfLastPageOverflows() { safety += 1 }
+        if !interactive { moveCutOffTableRows() }
         let lm = layoutManager
         let total = lm.numberOfGlyphs
         var lastUsed = 0
@@ -582,6 +583,29 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         paginationComplete = allTextFitsPages()
     }
 
+    /// Moves table rows whose last line is cut off (a line taller than its first character's font)
+    /// to the next page, page by page. Only for printing: the limits would be out of date after an
+    /// edit. Rows that start their page stay: they can't fit any page.
+    private func moveCutOffTableRows() {
+        let lm = layoutManager
+        var i = 0
+        while i < lm.textContainers.count, i < 20_000 {
+            defer { i += 1 }
+            guard let container = lm.textContainers[i] as? PageTextContainer else { continue }
+            let glyphs = lm.glyphRange(for: container)
+            guard glyphs.length > 0, let line = cutOffLine(glyphs, height: container.size.height),
+                  let table = (textStorage.attribute(.paragraphStyle, at: line.character, effectiveRange: nil) as? NSParagraphStyle)?
+                      .textBlocks.first as? NSTextTableBlock else { continue }
+            let first = lm.characterIndexForGlyph(at: glyphs.location)
+            let start = (textStorage.attribute(.paragraphStyle, at: first, effectiveRange: nil) as? NSParagraphStyle)?
+                .textBlocks.first as? NSTextTableBlock
+            if let start, start.table === table.table, start.startingRow == table.startingRow { continue }
+            container.tableLimit = line.rect.minY
+            lm.textContainerChangedGeometry(container)
+            while addPageIfLastPageOverflows() {}
+        }
+    }
+
     /// Every glyph is on a page, in order, and none is cut off at a page's bottom.
     private func allTextFitsPages() -> Bool {
         let lm = layoutManager
@@ -590,23 +614,21 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
             let glyphs = lm.glyphRange(for: container)
             guard glyphs.length > 0 else { continue }
             guard glyphs.location == covered else { return false }
-            if lm.usedRect(for: container).maxY > container.size.height + 1, cutsOffGlyphs(glyphs, height: container.size.height) {
-                return false
-            }
+            if cutOffLine(glyphs, height: container.size.height) != nil { return false }
             covered = NSMaxRange(glyphs)
         }
         return covered == lm.numberOfGlyphs && lm.firstUnlaidCharacterIndex() >= textStorage.length
     }
 
-    /// Whether some of a page's glyphs show below its bottom. TextKit places a line taller than the
+    /// The first line of a page with glyphs that show below its bottom. TextKit places a line taller than the
     /// page on a page of its own (most of a large font's line is still visible: only what the
-    /// glyphs really draw counts), and squeezes the end of a table row that can't be split into a
-    /// line without height.
-    private func cutsOffGlyphs(_ glyphs: NSRange, height: CGFloat) -> Bool {
+    /// glyphs really draw counts), and squeezes the end of a table row that can't be split into one
+    /// line at the page's bottom, whose glyphs have no position and aren't shown.
+    private func cutOffLine(_ glyphs: NSRange, height: CGFloat) -> (rect: NSRect, character: Int)? {
         let lm = layoutManager
-        var cut = false
+        var cut: (rect: NSRect, character: Int)?
         lm.enumerateLineFragments(forGlyphRange: glyphs) { [textStorage] rect, _, _, range, stop in
-            guard rect.maxY > height + 1 || rect.height < 1 else { return }
+            guard rect.maxY > height - 1 || rect.height < 1 else { return }
             for g in range.location..<NSMaxRange(range) {
                 let c = lm.characterIndexForGlyph(at: g)
                 guard c < textStorage.length else { continue }
@@ -617,8 +639,9 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
                 if !isAttachment, let font = textStorage.attribute(.font, at: c, effectiveRange: nil) as? NSFont {
                     bottom -= font.boundingRect(forCGGlyph: lm.cgGlyph(at: g)).minY
                 }
-                if rect.height < 1 || bottom > height + 1 {
-                    cut = true
+                let squeezed = !isAttachment && lm.notShownAttribute(forGlyphAt: g) && lm.location(forGlyphAt: g) == .zero
+                if rect.height < 1 || squeezed || bottom > height + 1 {
+                    cut = (rect, c)
                     stop.pointee = true
                     return
                 }
@@ -815,7 +838,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         let pages = CGFloat(pageCount)
         let first = Int(floor(max(0, min(pages, (rect.minY - pageGap) / step))))
         let end = Int(ceil(max(0, min(pages, (rect.maxY - pageGap) / step))))
-        return first..<max(first, end)
+        return first < end ? first..<end : 0..<0
     }
 
     func drawCanvas(_ dirtyRect: NSRect) {

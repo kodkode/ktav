@@ -531,7 +531,7 @@ final class KtavDocument: NSDocument {
         if format != .txt {
             if let v = attrs[.paperSize] as? NSValue {
                 let s = v.sizeValue
-                if s.width > 100 && s.height > 100 && s.width < 10_000 && s.height < 10_000 { g.width = Double(s.width); g.height = Double(s.height) }
+                if s.width > 100 && s.height > 100 && s.width <= 14_400 && s.height <= 14_400 { g.width = Double(s.width); g.height = Double(s.height) }
             }
             func margin(_ k: NSAttributedString.DocumentAttributeKey) -> Double? {
                 guard let n = attrs[k] as? NSNumber, n.doubleValue >= 0, n.doubleValue < 400 else { return nil }

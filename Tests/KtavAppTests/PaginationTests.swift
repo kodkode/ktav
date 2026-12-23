@@ -265,6 +265,17 @@ final class PaginationTests: XCTestCase {
             ps.textBlocks = [NSTextTableBlock(table: table, startingRow: row, rowSpan: span, startingColumn: column, columnSpan: 1)]
             return NSAttributedString(string: text + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: ps])
         }
+        // A table line taller than the page: cut (and reported), but not made to disappear.
+        let giant = NSMutableAttributedString(string: "Before\n", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+        giant.append(cell(0, 0, span: 1, "BIG"))
+        giant.addAttribute(.font, value: NSFont.systemFont(ofSize: 1_000), range: NSRange(location: 7, length: 3))
+        let e = engine("")
+        defer { e.detach() }
+        e.textStorage.setAttributedString(giant)
+        e.paginateFully()
+        XCTAssertFalse(e.paginationComplete)
+        XCTAssertFalse(e.layoutManager.notShownAttribute(forGlyphAt: 7), "the first giant letter is hidden")
+
         for (words, complete) in [(100, true), (3_000, false)] {
             let text = NSMutableAttributedString(string: "Before\n", attributes: [.font: NSFont.systemFont(ofSize: 12)])
             text.append(cell(0, 0, span: 2, String(repeating: "word ", count: words)))
@@ -272,6 +283,85 @@ final class PaginationTests: XCTestCase {
             text.append(cell(1, 1, span: 1, "c"))
             text.append(NSAttributedString(string: "After\n", attributes: [.font: NSFont.systemFont(ofSize: 12)]))
             XCTAssertEqual(print(text), complete, "\(words) words in a cell over two rows")
+        }
+    }
+
+    /// Printing right after opening, with no window to have laid the text out: rows and pictures
+    /// taller than the page are fitted by the print copy itself, and nothing is refused or lost.
+    func testPrintingWithoutAWindowFitsTallContent() throws {
+        _ = NSApplication.shared
+        let plain: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12)]
+        let table = NSTextTable()
+        table.numberOfColumns = 1
+        let ps = NSMutableParagraphStyle()
+        ps.textBlocks = [NSTextTableBlock(table: table, startingRow: 0, rowSpan: 1, startingColumn: 0, columnSpan: 1)]
+        let row = NSMutableAttributedString(string: "Before\n", attributes: plain)
+        row.append(NSAttributedString(string: String(repeating: "word ", count: 3_000) + "LASTWORD\n",
+                                      attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: ps]))
+        row.append(NSAttributedString(string: "After\n", attributes: plain))
+
+        let picture = NSTextAttachment()
+        picture.attachmentCell = NSTextAttachmentCell(imageCell: NSImage(size: NSSize(width: 100, height: 3_000), flipped: false) {
+            NSColor.red.setFill(); $0.fill(); return true
+        })
+        let tall = NSMutableAttributedString(string: "Before\n", attributes: plain)
+        tall.append(NSAttributedString(attachment: picture))
+        tall.append(NSAttributedString(string: "\nLASTWORD\nAfter\n", attributes: plain))
+
+        for (name, text) in [("row", row), ("picture", tall)] {
+            let doc = KtavDocument()
+            doc.textStorage.setAttributedString(text)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+            defer { try? FileManager.default.removeItem(at: url) }
+            XCTAssertNoThrow(try doc.exportPDF(to: url), name)
+            guard let pdf = PDFDocument(url: url) else { XCTFail("\(name): no PDF"); continue }
+            XCTAssertTrue(pdf.string?.contains("LASTWORD") == true, name)
+            XCTAssertTrue(pdf.string?.contains("After") == true, name)
+        }
+    }
+
+    /// Table rows at a page's bottom move to the next page whole. TextKit alone accepts a row whose
+    /// last line only starts on the page, and that line was cut off.
+    func testTableRowsAreNotCutAtThePageBottom() {
+        func print(rows: Int, lines: Int, before: Int, padding: CGFloat, lastSize: CGFloat) -> PagedTextEngine {
+            let table = NSTextTable()
+            table.numberOfColumns = 1
+            let text = NSMutableAttributedString(string: String(repeating: "Before\n", count: before), attributes: [.font: NSFont.systemFont(ofSize: 12)])
+            for r in 0..<rows {
+                let block = NSTextTableBlock(table: table, startingRow: r, rowSpan: 1, startingColumn: 0, columnSpan: 1)
+                block.setWidth(padding, type: .absoluteValueType, for: .padding)
+                let ps = NSMutableParagraphStyle()
+                ps.textBlocks = [block]
+                for _ in 0..<lines {
+                    text.append(NSAttributedString(string: "gypsy ", attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: ps]))
+                    text.append(NSAttributedString(string: "שלום\n", attributes: [.font: NSFont.systemFont(ofSize: lastSize), .paragraphStyle: ps]))
+                }
+            }
+            text.append(NSAttributedString(string: "After\n", attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+            let e = engine("")
+            e.textStorage.setAttributedString(text)
+            e.rebuild()
+            e.paginateFully()
+            return e
+        }
+        for (rows, lines) in [(60, 1), (30, 2), (6, 10), (3, 46), (3, 100)] {
+            for padding in [CGFloat(0), 5] {
+                for lastSize in [CGFloat(12), 20] {   // 20: taller than the line's first font says
+                    for before in 0..<6 {
+                        let e = print(rows: rows, lines: lines, before: before, padding: padding, lastSize: lastSize)
+                        defer { e.detach() }
+                        let name = "\(rows)×\(lines) lines, \(before) before, padding \(padding), \(lastSize) pt"
+                        XCTAssertTrue(e.paginationComplete, name)
+                        var cut = 0
+                        for c in e.layoutManager.textContainers {
+                            e.layoutManager.enumerateLineFragments(forGlyphRange: e.layoutManager.glyphRange(for: c)) { rect, _, _, _, _ in
+                                if rect.height < 10 || rect.maxY > c.size.height + 0.5 { cut += 1 }
+                            }
+                        }
+                        XCTAssertEqual(cut, 0, name)
+                    }
+                }
+            }
         }
     }
 

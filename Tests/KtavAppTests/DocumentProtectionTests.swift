@@ -27,7 +27,8 @@ final class DocumentProtectionTests: XCTestCase {
     // MARK: Files
 
     private func docxData(application: String, body: String = "<w:p><w:r><w:t>Text</w:t></w:r></w:p>",
-                          picture: Data? = nil, custom: String? = nil) -> Data {
+                          picture: Data? = nil, custom: String? = nil,
+                          parts: [(kind: String, xml: String)] = []) -> Data {
         let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
         let office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
         var zip = ZipWriter(compress: false)
@@ -42,6 +43,13 @@ final class DocumentProtectionTests: XCTestCase {
             zip.add("word/media/image1.png", data: picture)
             zip.add("word/_rels/document.xml.rels", string: "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId7\" Type=\"\(office)/image\" Target=\"media/image1.png\"/></Relationships>")
             body += "<w:p><w:r><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"><wp:extent cx=\"127000\" cy=\"127000\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:blipFill><a:blip xmlns:r=\"\(office)\" r:embed=\"rId7\"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        }
+        if !parts.isEmpty {
+            // Headers, footers and notes, related as rIdP0, rIdP1 …
+            for (i, part) in parts.enumerated() { zip.add("word/part\(i).xml", string: part.xml) }
+            zip.add("word/_rels/document.xml.rels", string: "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" + parts.enumerated().map {
+                "<Relationship Id=\"rIdP\($0.offset)\" Type=\"\(office)/\($0.element.kind)\" Target=\"part\($0.offset).xml\"/>"
+            }.joined() + "</Relationships>")
         }
         zip.add("word/document.xml", string: "<w:document xmlns:w=\"\(w)\"><w:body>\(body)</w:body></w:document>")
         return zip.finalize()
@@ -153,8 +161,32 @@ final class DocumentProtectionTests: XCTestCase {
             "equation": "<w:p>\(run)<m:oMath \(m)><m:r><m:t>x</m:t></m:r></m:oMath></w:p>",
             "text box": "<w:p>\(run)<w:r><w:pict \(v)><v:shape><v:textbox><w:txbxContent><w:p>\(run)</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>",
         ]
-        for (name, body) in bodies.sorted(by: { $0.key < $1.key }) {
-            let url = try file("\(name).docx", docxData(application: "Microsoft Office Word", body: body))
+        let draw = "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\""
+        func drawing(_ content: String) -> String {
+            "<w:p>\(run)<w:r><w:drawing><wp:inline \(draw)><wp:extent cx=\"127000\" cy=\"127000\"/><a:graphic><a:graphicData>\(content)</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"
+        }
+        let w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+        let textBox = "<w:p>\(run)<w:r><w:pict \(v)><v:shape><v:textbox><w:txbxContent><w:p>\(run)</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"
+        typealias Part = (kind: String, xml: String)
+        var files: [(name: String, body: String, parts: [Part])] = bodies.sorted { $0.key < $1.key }.map { ($0.key, $0.value, []) }
+        files += [
+            ("chart", drawing("<c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"/>"), []),
+            ("shape", drawing("<wps:wsp xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:spPr/></wps:wsp>"), []),
+            ("old shape", "<w:p>\(run)<w:r><w:pict \(v)><v:rect style=\"width:10pt;height:10pt\"/></w:pict></w:r></w:p>", []),
+            ("object", "<w:p>\(run)<w:r><w:object><o:OLEObject xmlns:o=\"urn:schemas-microsoft-com:office:office\" Type=\"Embed\" ProgID=\"Excel.Sheet.12\"/></w:object></w:r></w:p>", []),
+        ]
+        for (what, content) in [("insertion", Self.trackedBody), ("text box", textBox)] {
+            for kind in ["header", "footer"] {
+                files.append(("\(what) in a \(kind)",
+                              "<w:p>\(run)</w:p><w:sectPr \(w)><w:\(kind)Reference w:type=\"default\" r:id=\"rIdP0\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/></w:sectPr>",
+                              [(kind, "<w:\(kind == "header" ? "hdr" : "ftr") \(w)>\(content)</w:\(kind == "header" ? "hdr" : "ftr")>")]))
+            }
+            files.append(("\(what) in a footnote",
+                          "<w:p>\(run)<w:r><w:footnoteReference w:id=\"2\"/></w:r></w:p>",
+                          [("footnotes", "<w:footnotes \(w)><w:footnote w:id=\"2\">\(content)</w:footnote></w:footnotes>")]))
+        }
+        for (name, body, parts) in files {
+            let url = try file("\(name).docx", docxData(application: "Microsoft Office Word", body: body, parts: parts))
             let doc = try open(url, Self.docx)
             XCTAssertTrue(doc.isForeignFile, name)
             if doc.isForeignFile { try chooseOverwrite(doc) }
