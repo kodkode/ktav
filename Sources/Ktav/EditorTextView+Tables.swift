@@ -567,13 +567,15 @@ extension EditorTextView {
     /// - Parameters:
     ///   - columnWidths: new column widths, or nil to keep each cell's own width.
     ///   - adjustBlock: changes each new block (e.g. borders).
+    ///   - keepsRowSplits: the rows stay as they are, so the parts of a row split at a page end
+    ///     (`TableRowSplitter`) stay parts of one row.
     ///   - caret: (row, column) of the cell that gets the insertion point.
     ///   - selection: restored instead when the table keeps its length.
-    private func replaceTable(_ info: TableInfo, cells: [TableCell], columns: Int,
-                              columnWidths: (values: [CGFloat], type: NSTextBlock.ValueType)? = nil,
-                              adjustBlock: ((NSTextTableBlock) -> Void)? = nil,
-                              cantSplitRows: ((Set<Int>) -> Set<Int>)? = nil,
-                              actionName: String, caret: (Int, Int)?, selection: NSRange? = nil) {
+    func replaceTable(_ info: TableInfo, cells: [TableCell], columns: Int,
+                      columnWidths: (values: [CGFloat], type: NSTextBlock.ValueType)? = nil,
+                      adjustBlock: ((NSTextTableBlock) -> Void)? = nil,
+                      cantSplitRows: ((Set<Int>) -> Set<Int>)? = nil, keepsRowSplits: Bool = false,
+                      actionName: String, caret: (Int, Int)?, selection: NSRange? = nil) {
         guard let storage = textStorage else { return }
         guard !cells.isEmpty, columns > 0 else {
             deleteTable(info)
@@ -587,8 +589,10 @@ extension EditorTextView {
         let result = NSMutableAttributedString()
         var caretOffset: Int?
         for (index, cell) in ordered.enumerated() {
-            let block = NSTextTableBlock(table: newTable, startingRow: cell.row, rowSpan: max(1, cell.rowSpan),
-                                         startingColumn: cell.column, columnSpan: max(1, cell.columnSpan))
+            let blockClass = keepsRowSplits && cell.block is KtavContinuationCellBlock
+                ? KtavContinuationCellBlock.self : NSTextTableBlock.self
+            let block = blockClass.init(table: newTable, startingRow: cell.row, rowSpan: max(1, cell.rowSpan),
+                                        startingColumn: cell.column, columnSpan: max(1, cell.columnSpan))
             Self.copyBlockFormatting(from: cell.block, to: block)
             if let widths = columnWidths, !widths.values.isEmpty {
                 let end = min(widths.values.count, cell.column + cell.columnSpan)

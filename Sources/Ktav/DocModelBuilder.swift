@@ -641,7 +641,8 @@ enum DocModelBuilder {
                     var run = AttributeMapping.run(from: attrs)
                     run.content = .image(img)
                     run.link = nil
-                    p.runs.append(run)
+                    // Copies of a picture next to each other share one attribute run.
+                    for _ in 0..<r.length { p.runs.append(run) }
                 }
                 return
             }

@@ -373,7 +373,15 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
                                  .underlineStyle: NSUnderlineStyle.single.rawValue,
                                  .cursor: NSCursor.pointingHand]
         tv.delegate = self
-        if textStorage.length == 0 { tv.typingAttributes = TextDefaults.typingAttributes() }
+        if textStorage.length == 0 {
+            tv.typingAttributes = TextDefaults.typingAttributes()
+        } else {
+            // The caret starts before the first character; AppKit only looks at the text when the
+            // selection moves, so typing at once would come out in Helvetica 12.
+            var first = HeaderFooterFields.typingAttributesWithoutPlaceholders(textStorage.attributes(at: 0, effectiveRange: nil))
+            for key in [NSAttributedString.Key.attachment, .link] { first.removeValue(forKey: key) }
+            tv.typingAttributes = first
+        }
         return tv
     }
 

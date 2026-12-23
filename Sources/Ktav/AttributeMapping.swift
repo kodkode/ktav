@@ -46,15 +46,17 @@ enum AttributeMapping {
             }
         }
         var result = font ?? NSFont.systemFont(ofSize: pointSize, weight: bold ? .bold : .regular)
-        if smallCaps {
-            // Small caps through the OpenType/AAT feature (lower case → small caps), when the font has it.
-            let feature: [NSFontDescriptor.FeatureKey: Int] = [.typeIdentifier: 37, .selectorIdentifier: 1]
-            let d = result.fontDescriptor.addingAttributes([.featureSettings: [feature]])
-            result = NSFont(descriptor: d, size: pointSize) ?? result
-        }
+        if smallCaps { result = smallCapsFont(result) }
         let alias = family.caseInsensitiveCompare(requested) == .orderedSame
             ? nil : KtavFontAlias(original: requested, substitute: result.familyName ?? family)
         return (result, alias)
+    }
+
+    /// Small caps through the OpenType/AAT feature (lower case → small caps), when the font has it.
+    static func smallCapsFont(_ font: NSFont) -> NSFont {
+        let feature: [NSFontDescriptor.FeatureKey: Int] = [.typeIdentifier: 37, .selectorIdentifier: 1]
+        let d = font.fontDescriptor.addingAttributes([.featureSettings: [feature]])
+        return NSFont(descriptor: d, size: font.pointSize) ?? font
     }
 
     /// The family to save for a font: the original name when the run shows a substitute.
