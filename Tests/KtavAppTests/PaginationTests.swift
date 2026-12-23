@@ -1,0 +1,266 @@
+import AppKit
+import PDFKit
+import XCTest
+import KtavCore
+@testable import Ktav
+
+/// Page breaks, print coverage and PDF export of the page engine by itself (ported from Ktav 1.0;
+/// see also PaginationEdgeCaseTests, which drives the editor window).
+@MainActor
+final class PaginationTests: XCTestCase {
+    private func engine(_ text: String, interactive: Bool = false) -> PagedTextEngine {
+        _ = NSApplication.shared
+        let storage = NSTextStorage(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)])
+        return PagedTextEngine(textStorage: storage, geometry: PageGeometry(paper: .a4),
+                               headerFooter: HeaderFooterSettings(), bodyFontFamily: "Arial",
+                               bodyFontSize: 12, interactive: interactive)
+    }
+
+    func testBreaks() {
+        for (text, expected) in [("", 1), ("Hello\n", 1), ("Hello\u{c}", 2), ("Hello\u{c}\n", 2),
+                                 ("Hello\u{c}\nשלום", 2), ("א\u{c}\n\u{c}\nB", 3)] {
+            let e = engine(text)
+            defer { e.detach() }
+            XCTAssertTrue(e.paginationComplete, text.debugDescription)
+            assertCoverage(e)
+            XCTAssertEqual(e.pageCount, expected, text.debugDescription)
+        }
+    }
+
+    func testReflowAndSelection() throws {
+        let text = String(repeating: "Hello שלום 📝\n", count: 500)
+        let e = engine(text, interactive: true)
+        defer { e.detach() }
+        e.paginateFully()
+        XCTAssertGreaterThan(e.pageCount, 5)
+        let range = (text as NSString).range(of: "שלום 📝", options: .backwards)
+        try XCTUnwrap(e.textViews.first).setSelectedRange(range)
+        for mode in [EditorViewMode.draft, .page] {
+            e.setMode(mode)
+            e.paginateFully()
+            XCTAssertEqual(e.textViews.first?.selectedRange(), range)
+            XCTAssertEqual(e.textStorage.string, text)
+        }
+        e.textStorage.replaceCharacters(in: NSRange(location: 0, length: e.textStorage.length), with: "Short")
+        e.paginateFully()
+        XCTAssertEqual(e.pageCount, 1)
+    }
+
+    private func assertCoverage(_ e: PagedTextEngine, line: UInt = #line) {
+        var end = 0
+        for container in e.layoutManager.textContainers {
+            let range = e.layoutManager.glyphRange(for: container)
+            XCTAssertEqual(range.location, end, line: line)
+            end = NSMaxRange(range)
+        }
+        XCTAssertEqual(end, e.layoutManager.numberOfGlyphs, line: line)
+        XCTAssertEqual(e.layoutManager.firstUnlaidCharacterIndex(), e.textStorage.length, line: line)
+    }
+
+    func testLongPrintLayoutAndVisiblePages() {
+        let text = (1...100).map { "Page \($0) שלום 📝" }.joined(separator: "\u{c}\n")
+        let e = engine(text)
+        defer { e.detach() }
+        XCTAssertTrue(e.paginationComplete)
+        XCTAssertEqual(e.pageCount, 100)
+        assertCoverage(e)
+        XCTAssertEqual(e.pageIndexes(in: e.pageRect(67)), 67..<68)
+        XCTAssertEqual(e.pageIndexes(in: e.pageRect(50).union(e.pageRect(51))), 50..<52)
+        XCTAssertTrue(e.pageIndexes(in: NSRect(x: 0, y: -500, width: 10, height: 10)).isEmpty)
+        var pages = NSRange()
+        XCTAssertTrue(e.canvas.knowsPageRange(&pages))
+        XCTAssertEqual(pages, NSRange(location: 1, length: 100))
+        XCTAssertEqual(e.canvas.rectForPage(100), e.pageRect(99))
+    }
+
+    func testInteractiveBreakAndRemoval() throws {
+        // (Insert Page Break works only in a document's body in 2.0, so there is a document.)
+        _ = NSApplication.shared
+        let doc = KtavDocument()
+        doc.makeWindowControllers()
+        let wc = try XCTUnwrap(doc.windowControllers.first as? DocumentWindowController)
+        defer { doc.updateChangeCount(.changeCleared); doc.close() }
+        let e = wc.engine
+        doc.textStorage.setAttributedString(NSAttributedString(string: "Englishשלום", attributes: TextDefaults.typingAttributes()))
+        let tv = try XCTUnwrap(e.textViews.first)
+        tv.setSelectedRange(NSRange(location: 7, length: 0))
+        tv.insertPageBreak(nil)
+        e.layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: e.textStorage.length))
+        // The layout delegate defers trimming until the current layout pass ends.
+        let trimmed = expectation(description: "Layout settled")
+        DispatchQueue.main.async { trimmed.fulfill() }
+        wait(for: [trimmed], timeout: 2)
+        XCTAssertEqual(e.pageCount, 2)
+        XCTAssertEqual(e.currentPageIndex(), 1)
+        assertCoverage(e)
+        // (1.0 deletes "\f\n" with one key press, 2.0 with two: testInsertAndDeletePageBreaks. That
+        // is EditorTextView's business; here the break is selected.)
+        let pageBreak = NSRange(location: 7, length: 2)
+        XCTAssertEqual((e.textStorage.string as NSString).substring(with: pageBreak), "\u{c}\n")
+        tv.setSelectedRange(pageBreak)
+        tv.deleteBackward(nil)
+        XCTAssertEqual(e.textStorage.string, "Englishשלום")
+        XCTAssertEqual(tv.selectedRange().location, 7)
+        e.paginateFully()
+        XCTAssertEqual(e.pageCount, 1)
+    }
+
+    /// The caret after a page break at the very end is on the new page.
+    func testCaretPageAfterTrailingBreak() throws {
+        for (text, page) in [("Hello\u{c}", 1), ("Hello\u{c}\n", 1), ("A\u{c}B\u{c}\u{c}", 3), ("Hello\n", 0), ("", 0)] {
+            let e = engine(text, interactive: true)
+            defer { e.detach() }
+            e.paginateFully()
+            try XCTUnwrap(e.textViews.first).setSelectedRange(NSRange(location: e.textStorage.length, length: 0))
+            XCTAssertEqual(e.currentPageIndex(), page, text.debugDescription)
+        }
+    }
+
+    func testPDFContainsLastPage() throws {
+        _ = NSApplication.shared
+        let doc = KtavDocument()
+        let text = "Start\u{c}\nשלום Middle\u{c}\nEnd"
+        doc.textStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 14)]))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        doc.writePDF(to: url)
+        let pdf = try XCTUnwrap(PDFDocument(url: url))
+        XCTAssertEqual(pdf.pageCount, 3)
+        XCTAssertTrue(pdf.page(at: 0)?.string?.contains("Start") == true)
+        XCTAssertTrue(pdf.page(at: 1)?.string?.contains("Middle") == true)
+        XCTAssertTrue(pdf.page(at: 2)?.string?.contains("End") == true)
+    }
+
+    func testAutomaticOverflowAndGeometryChange() {
+        let text = String(repeating: "Hello שָׁלוֹם 📝 repeated paragraph\n", count: 900) + "Final"
+        let e = engine(text)
+        defer { e.detach() }
+        XCTAssertTrue(e.paginationComplete)
+        assertCoverage(e)
+        let initial = e.pageCount
+        XCTAssertGreaterThan(initial, 10)
+        e.geometry = PageGeometry(paper: .a5)
+        XCTAssertTrue(e.paginationComplete)
+        XCTAssertGreaterThan(e.pageCount, initial)
+        assertCoverage(e)
+        e.geometry = PageGeometry(paper: .a4)
+        XCTAssertEqual(e.pageCount, initial)
+        assertCoverage(e)
+    }
+
+    func testUnplaceableLineDoesNotReportComplete() {
+        let e = engine("Oversized\nFinal")
+        defer { e.detach() }
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = 3000
+        e.textStorage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: 10))
+        e.paginateFully()
+        XCTAssertFalse(e.paginationComplete)
+    }
+
+    /// Printing reports the problem instead of leaving text out, and an existing PDF stays as it was.
+    func testExportRefusesToDropText() throws {
+        _ = NSApplication.shared
+        let doc = KtavDocument()
+        let text = NSMutableAttributedString(string: "Oversized\nFinal", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = 3000
+        text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: 10))
+        doc.textStorage.setAttributedString(text)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("before".utf8).write(to: url)
+        XCTAssertThrowsError(try doc.exportPDF(to: url))
+        XCTAssertThrowsError(try doc.printOperation(withSettings: [:]))
+        XCTAssertEqual(try Data(contentsOf: url), Data("before".utf8))
+    }
+
+    /// What Ktav lays out in full must always print.
+    func testUnusualButCompleteLayoutsPrint() {
+        func paragraph(_ change: (NSMutableParagraphStyle) -> Void, size: CGFloat = 12) -> NSAttributedString {
+            let ps = NSMutableParagraphStyle()
+            change(ps)
+            return NSAttributedString(string: "A paragraph with some words שלום\n", attributes: [.font: NSFont.systemFont(ofSize: size), .paragraphStyle: ps])
+        }
+        let plain = paragraph { _ in }
+        let cases: [(String, NSAttributedString)] = [
+            ("space before", paragraph { $0.paragraphSpacingBefore = 1_000 }),
+            ("space after", paragraph { $0.paragraphSpacing = 1_000 }),
+            ("double spacing", paragraph { $0.lineHeightMultiple = 3 }),
+            ("large font", paragraph({ _ in }, size: 300)),
+            ("tight lines", paragraph { $0.maximumLineHeight = 4 }),
+        ]
+        for (name, special) in cases {
+            for repeats in [1, 70] {
+                let e = engine("", interactive: false)
+                defer { e.detach() }
+                let text = NSMutableAttributedString()
+                for _ in 0..<repeats { text.append(plain) }
+                text.append(special)
+                for _ in 0..<repeats { text.append(plain) }
+                e.textStorage.setAttributedString(text)
+                e.paginateFully()
+                XCTAssertTrue(e.paginationComplete, "\(name) ×\(repeats)")
+            }
+        }
+    }
+
+    /// A poster: one word whose line is taller than the page, but whose letters fit. Larger still,
+    /// or in a table row that can't be split, text is really cut off.
+    func testOnlyVisibleTextCounts() {
+        func print(_ text: NSAttributedString) -> Bool {
+            let e = engine("")
+            defer { e.detach() }
+            e.textStorage.setAttributedString(text)
+            e.paginateFully()
+            return e.paginationComplete
+        }
+        func word(_ size: CGFloat) -> NSAttributedString {
+            let s = NSMutableAttributedString(string: "Before.\nBIG\nAfter.", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+            s.addAttribute(.font, value: NSFont.systemFont(ofSize: size), range: NSRange(location: 8, length: 3))
+            return s
+        }
+        XCTAssertTrue(print(word(640)))
+        XCTAssertFalse(print(word(1_000)))
+
+        let table = NSTextTable()
+        table.numberOfColumns = 2
+        func cell(_ row: Int, _ column: Int, span: Int, _ text: String) -> NSAttributedString {
+            let ps = NSMutableParagraphStyle()
+            ps.textBlocks = [NSTextTableBlock(table: table, startingRow: row, rowSpan: span, startingColumn: column, columnSpan: 1)]
+            return NSAttributedString(string: text + "\n", attributes: [.font: NSFont.systemFont(ofSize: 12), .paragraphStyle: ps])
+        }
+        for (words, complete) in [(100, true), (3_000, false)] {
+            let text = NSMutableAttributedString(string: "Before\n", attributes: [.font: NSFont.systemFont(ofSize: 12)])
+            text.append(cell(0, 0, span: 2, String(repeating: "word ", count: words)))
+            text.append(cell(0, 1, span: 1, "b"))
+            text.append(cell(1, 1, span: 1, "c"))
+            text.append(NSAttributedString(string: "After\n", attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+            XCTAssertEqual(print(text), complete, "\(words) words in a cell over two rows")
+        }
+    }
+
+    /// A window closed while pagination work is still scheduled: the shared text isn't touched.
+    func testDetachCancelsScheduledWork() {
+        final class Delegate: PagedTextEngineDelegate {
+            var calls = 0
+            func engineDidChangePageCount(_ engine: PagedTextEngine) { calls += 1 }
+            func engineSelectionDidChange(_ engine: PagedTextEngine) { calls += 1 }
+            func engineTextDidChange(_ engine: PagedTextEngine) { calls += 1 }
+        }
+        let delegate = Delegate()
+        let e = engine(String(repeating: "Hello שלום\n", count: 400), interactive: true)
+        e.delegate = delegate
+        e.layoutManager.showsInvisibleCharacters.toggle()
+        e.textStorage.replaceCharacters(in: NSRange(location: 5, length: 3_000), with: "x")
+        e.layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: e.textStorage.length))
+        e.detach()
+        e.detach()
+        let calls = delegate.calls
+        let pages = e.textViews.count
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(delegate.calls, calls)
+        XCTAssertEqual(e.textViews.count, pages)
+        XCTAssertTrue(e.textStorage.layoutManagers.isEmpty)
+    }
+}

@@ -225,7 +225,7 @@ final class PaginationEdgeCaseTests: XCTestCase {
         try checkLayout(context: "after splitting a tall row")
 
         // Printing shows every line.
-        let printEngine = document.makePrintEngine()
+        let printEngine = try document.makePrintEngine()
         defer { printEngine.detach() }
         for c in printEngine.layoutManager.textContainers {
             XCTAssertLessThanOrEqual(printEngine.layoutManager.usedRect(for: c).maxY, c.size.height + 1, "printed text cut off")
@@ -756,7 +756,7 @@ final class PaginationEdgeCaseTests: XCTestCase {
         text = (text as NSString).replacingCharacters(in: NSRange(location: a, length: 0), with: "\u{000C}\n")
         try pastePlain(text)
         try checkLayout(context: "window", pageBreaks: 2)
-        let printEngine = document.makePrintEngine()
+        let printEngine = try document.makePrintEngine()
         defer { printEngine.detach() }
         let lm = printEngine.layoutManager
         XCTAssertEqual(lm.firstUnlaidCharacterIndex(), printEngine.textStorage.length, "print layout incomplete")
@@ -778,7 +778,7 @@ final class PaginationEdgeCaseTests: XCTestCase {
     func testPrintEnginePlainText() throws {
         try pastePlain(PasteAndTypeTests.sampleText(words: 4_000))
         try checkLayout(context: "window")
-        let printEngine = document.makePrintEngine()
+        let printEngine = try document.makePrintEngine()
         defer { printEngine.detach() }
         let lm = printEngine.layoutManager
         var placed = 0
