@@ -350,6 +350,13 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertEqual(saved.cells.count, 2)
         XCTAssertEqual(saved.cells.first?.paragraphs.map(\.plainText).joined(separator: "\n"), lines)
         XCTAssertGreaterThan(saved.columnWidths[0], saved.columnWidths[1] + 20)
+
+        // Showing or hiding the borders keeps it one row too.
+        editor.toggleTableBorders(nil)
+        pump(0.3)
+        let toggled = try XCTUnwrap(tables(try readBack()).first)
+        XCTAssertEqual(toggled.numberOfRows, 1)
+        XCTAssertEqual(toggled.cells.first?.paragraphs.map(\.plainText).joined(separator: "\n"), lines)
     }
 
     func testColumnWidthValidation() {
@@ -364,6 +371,20 @@ final class AdvancedEditingTests: XCTestCase {
         XCTAssertTrue(controller.validateRibbonAction(Selector(("widenTableColumn:")), tag: 0, represented: nil).0)
         editor.deleteTableColumns(nil)
         XCTAssertEqual(enabled(), [false, false, false], "one column has no neighbour")
+    }
+
+    /// Paragraph ▸ Hanging with nothing "Before text": the text moves in so that the first line can hang.
+    func testHangingIndentWithoutAnIndentTakesEffect() {
+        var settings = ParagraphSettings()
+        settings.special = .hanging
+        settings.specialBy = 36
+        settings.startIndent = 0
+        var result: ParagraphSettings?
+        let sheet = ParagraphSheet(settings: settings, units: .points) { _, new in result = new }
+        XCTAssertTrue(sheet.commit())
+        waitUntil { result != nil }
+        XCTAssertEqual(result?.startIndent, 36)
+        XCTAssertEqual(result?.specialBy, 36)
     }
 
     func testParagraphSheetAndTableCommands() throws {

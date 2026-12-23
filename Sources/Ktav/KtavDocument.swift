@@ -145,6 +145,11 @@ final class KtavDocument: NSDocument {
     /// used by styles, the empty last paragraph).
     private var passThrough = DocModelBuilder.PassThrough()
 
+    /// Comments and text checkpoints of this session (Review.swift); never saved in the document.
+    var review = ReviewBook()
+    /// The body as it was when Track Changes was turned on; nil while it is off.
+    var reviewBase: NSAttributedString?
+
     // Data safety for files made by other apps (see checkAutosavingSafety()).
     private(set) var isForeignFile = false
     private var lossDetails = ""
@@ -365,6 +370,8 @@ final class KtavDocument: NSDocument {
         allowsLossyOverwrite = false
         lossDetails = Self.describeLoss(features: lost)
 
+        review = ReviewBook()
+        reviewBase = nil
         undoManager?.removeAllActions()
         for wc in documentWindowControllers {
             wc.engine.headerFooterOptionsDidChange()

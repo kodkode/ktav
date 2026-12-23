@@ -37,7 +37,7 @@ final class RibbonView: NSView {
     let body = RibbonBody()
 
     private(set) var tabs: [RibbonTab] = []
-    var homeTab: RibbonTab!, insertTab: RibbonTab!, layoutTab: RibbonTab!, reviewTab: RibbonTab!, viewTab: RibbonTab!
+    var homeTab: RibbonTab!, insertTab: RibbonTab!, layoutTab: RibbonTab!, referencesTab: RibbonTab!, reviewTab: RibbonTab!, viewTab: RibbonTab!
     var tableTab: RibbonTab!, headerFooterTab: RibbonTab!
     private(set) var selectedTab: RibbonTab!
     private var lastNormalTab: RibbonTab!
@@ -120,6 +120,7 @@ final class RibbonView: NSView {
         homeTab = makeTab(L("Home")) { buildHome($0) }
         insertTab = makeTab(L("Insert")) { buildInsert($0) }
         layoutTab = makeTab(L("Layout")) { buildLayout($0) }
+        referencesTab = makeTab(L("References")) { buildReferences($0) }
         reviewTab = makeTab(L("Review")) { buildReview($0) }
         viewTab = makeTab(L("View")) { buildView($0) }
         tableTab = makeTab(L("Table"), contextual: true) { buildTableTab($0) }

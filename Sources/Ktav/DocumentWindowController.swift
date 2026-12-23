@@ -26,6 +26,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     private(set) var statusBar: StatusBarView!
     private(set) var ruler: RulerView!
     private(set) var titleBar: TitleBarController!
+    /// Headings, search and notes beside the pages (View ▸ Navigation Sidebar).
+    private(set) lazy var navigation = NavigationSidebar(controller: self)
     private var band: ChromeBandView!
     private var documentTop: NSLayoutConstraint!
     private var statsWorkItem: DispatchWorkItem?
@@ -102,13 +104,20 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         let defaults = UserDefaults.standard
         statusBar.isHidden = defaults.object(forKey: Self.statusBarKey) != nil && !defaults.bool(forKey: Self.statusBarKey)
 
-        let lower = NSStackView(views: [ruler, scrollView, statusBar])
-        lower.orientation = .vertical
-        lower.spacing = 0
-        lower.distribution = .fill
-        lower.detachesHiddenViews = true
+        // The ruler belongs to the pages, so the sidebar stands beside both (as Word's pane does).
+        let pages = NSStackView(views: [ruler, scrollView])
+        let middle = NSStackView(views: [navigation, pages])
+        middle.orientation = .horizontal
+        middle.alignment = .height
+        let lower = NSStackView(views: [middle, statusBar])
+        for stack in [pages, lower] { stack.orientation = .vertical }
+        for stack in [pages, middle, lower] {
+            stack.spacing = 0
+            stack.distribution = .fill
+            stack.detachesHiddenViews = true
+        }
         lower.translatesAutoresizingMaskIntoConstraints = false
-        for v in [ruler!, scrollView, statusBar!, band!, ribbon!] as [NSView] {
+        for v in [ruler!, scrollView, statusBar!, band!, ribbon!, navigation, pages, middle] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
         }
         scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -139,8 +148,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
             lower.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             lower.trailingAnchor.constraint(equalTo: content.trailingAnchor),
             lower.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            ruler.widthAnchor.constraint(equalTo: lower.widthAnchor),
-            scrollView.widthAnchor.constraint(equalTo: lower.widthAnchor),
+            middle.widthAnchor.constraint(equalTo: lower.widthAnchor),
+            ruler.widthAnchor.constraint(equalTo: pages.widthAnchor),
+            scrollView.widthAnchor.constraint(equalTo: pages.widthAnchor),
             statusBar.widthAnchor.constraint(equalTo: lower.widthAnchor),
             ruler.heightAnchor.constraint(equalToConstant: RulerView.height),
             statusBar.heightAnchor.constraint(equalToConstant: StatusBarView.height),
@@ -176,6 +186,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     func windowWillClose(_ notification: Notification) {
         statsWorkItem?.cancel()
         statsGeneration += 1
+        navigation.cancelReload()
         NotificationCenter.default.removeObserver(self)
         ribbon.endPeek()
         RibbonPopover.close()
@@ -235,6 +246,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
 
     func engineTextDidChange(_ engine: PagedTextEngine) {
         scheduleStats()
+        navigation.scheduleReload()
         scheduleRefresh()
     }
 
@@ -249,6 +261,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         refreshFormatting()
         refreshStatus()
         scheduleStats(delay: 0)
+        navigation.scheduleReload()
     }
 
     /// Selection changes arrive in bursts (typing, dragging): refresh once per run-loop turn.
@@ -278,7 +291,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     /// Commands that work on the body text (search, the find bar) leave header/footer editing
     /// first, as their ranges are body ranges. The body gets the focus only when the header/footer
     /// editor had it (a search typed in the title-bar box keeps the box focused).
-    private func leaveHeaderFooterEditingForBodyCommand() {
+    func leaveHeaderFooterEditingForBodyCommand() {
         guard engine.isEditingHeaderFooter else { return }
         let editorHadFocus = engine.headerFooterEditorView.map { window?.firstResponder === $0 } ?? false
         engine.endHeaderFooterEditing(focusBody: editorHadFocus)
@@ -521,7 +534,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
             }
         }
         guard found.location != NSNotFound else { NSSound.beep(); return }
+        revealInBody(found)
+    }
+
+    /// Selects a range of the body text and scrolls the page it is on into view.
+    func revealInBody(_ found: NSRange) {
+        leaveHeaderFooterEditingForBodyCommand()
+        guard let tv = bodyTextView, NSMaxRange(found) <= engine.textStorage.length else { return }
         tv.setSelectedRange(found)
+        guard found.length > 0 else { return }
         let lm = engine.layoutManager
         let glyph = lm.glyphIndexForCharacter(at: found.location)
         let container = lm.textContainer(forGlyphAt: glyph, effectiveRange: nil)
@@ -765,11 +786,40 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         alert.beginSheetModal(for: window)
     }
 
+    // MARK: - Navigation sidebar and notes
+
+    @objc func toggleNavigation(_ sender: Any?) {
+        if navigation.isHidden {
+            navigation.open(.headings)
+        } else {
+            // A sidebar box may have the keyboard: hand it back before the pane disappears.
+            if let view = window?.firstResponder as? NSView, view.isDescendant(of: navigation),
+               let tv = engine.activeTextView {
+                window?.makeFirstResponder(tv)
+            }
+            navigation.cancelReload()
+            navigation.isHidden = true
+        }
+    }
+
+    @objc func searchDocument(_ sender: Any?) { navigation.open(.search) }
+    @objc func showNotes(_ sender: Any?) { navigation.open(.notes) }
+
+    /// Insert ▸ Footnote (tag 0) / Endnote (tag 1). Notes belong to the body text.
+    @objc func insertNote(_ sender: Any?) {
+        leaveHeaderFooterEditingForBodyCommand()
+        focusEditor()
+        navigation.open(.notes)
+        bodyTextView?.showNote(EditorTextView.tag(of: sender) == 0 ? .footnote : .endnote)
+    }
+
     // MARK: - Menu validation
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if window?.attachedSheet != nil { return false }   // nothing may change behind an open sheet
+        if let enabled = validateReviewItem(item) { return enabled }
         switch item.action {
+        case #selector(toggleNavigation(_:)): item.state = navigation.isHidden ? .off : .on
         case #selector(ribbonAction(_:)):
             // Ribbon dropdown menus: validate the selector the item will send.
             guard let id = item.identifier?.rawValue, !id.isEmpty else { return false }

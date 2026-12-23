@@ -594,8 +594,15 @@ final class EditorTextView: NSTextView {
 
     @objc func insertLinkFromPanel(_ sender: Any?) {
         guard let window, let storage = textStorage else { return }
-        let sel = selectedRange()
-        let existing = attributeAtSelection(.link)
+        var sel = selectedRange()
+        var existing = attributeAtSelection(.link)
+        // With the caret inside a link, edit that link's address and keep its text.
+        if sel.length == 0, sel.location < storage.length {
+            var linkRange = NSRange()
+            existing = storage.attribute(.link, at: sel.location, longestEffectiveRange: &linkRange,
+                                         in: NSRange(location: 0, length: storage.length))
+            if existing != nil { sel = linkRange }
+        }
         let alert = NSAlert()
         alert.messageText = L("Insert Link")
         alert.informativeText = L("Enter the web address (URL):")
@@ -607,7 +614,7 @@ final class EditorTextView: NSTextView {
         alert.addButton(withTitle: L("Cancel"))
         if existing != nil { alert.addButton(withTitle: L("Remove Link")) }
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginSheetModal(for: window) { [weak self, sel] response in
             guard let self else { return }
             switch response {
             case .alertFirstButtonReturn:

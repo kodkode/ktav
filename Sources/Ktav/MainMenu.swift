@@ -48,6 +48,7 @@ enum MainMenu {
         buildInsertMenu(main)
         buildFormatMenu(main)
         buildTableMenu(main)
+        buildReviewMenu(main)
         buildToolsMenu(main)
         buildWindowMenu(main)
         buildHelpMenu(main)
@@ -77,6 +78,11 @@ enum MainMenu {
     static func buildFileMenu(_ main: NSMenu) {
         let m = submenu(main, L("File"))
         add(m, L("New"), #selector(NSDocumentController.newDocument(_:)), "n")
+        add(m, L("Template Gallery…"), #selector(AppDelegate.showTemplateGallery(_:)))
+        let templates = submenu(m, L("New from Template"))
+        for template in DocumentTemplate.allCases {
+            add(templates, template.title, #selector(AppDelegate.newFromTemplate(_:)), tag: template.rawValue)
+        }
         add(m, L("Open…"), #selector(NSDocumentController.openDocument(_:)), "o")
         let recent = submenu(m, L("Open Recent"))
         add(recent, L("Clear Menu"), #selector(NSDocumentController.clearRecentDocuments(_:)))
@@ -118,6 +124,7 @@ enum MainMenu {
             tag: NSTextFinder.Action.showReplaceInterface.rawValue)
         add(find, L("Advanced Find…"), #selector(NSResponder.performTextFinderAction(_:)),
             tag: NSTextFinder.Action.showFindInterface.rawValue)
+        add(find, L("Search in Sidebar"), #selector(DocumentWindowController.searchDocument(_:)), "f", [.command, .shift])
         find.addItem(.separator())
         add(find, L("Find Next"), #selector(DocumentWindowController.findNextMatch(_:)), "g")
         add(find, L("Find Previous"), #selector(DocumentWindowController.findPreviousMatch(_:)), "g", [.command, .shift])
@@ -161,6 +168,8 @@ enum MainMenu {
         add(m, L("Print Layout"), #selector(DocumentWindowController.setViewModePage(_:)), "p", [.command, .option])
         add(m, L("Draft"), #selector(DocumentWindowController.setViewModeDraft(_:)), "n", [.command, .option])
         m.addItem(.separator())
+        add(m, L("Navigation Sidebar"), #selector(DocumentWindowController.toggleNavigation(_:)))
+        add(m, L("Notes"), #selector(DocumentWindowController.showNotes(_:)))
         add(m, L("Ruler"), #selector(DocumentWindowController.toggleWordRuler(_:)), "r", [.command, .control])
         add(m, L("Formatting Marks"), #selector(DocumentWindowController.toggleFormattingMarks(_:)), "8")
         add(m, L("Ribbon"), #selector(DocumentWindowController.toggleRibbon(_:)), "r", [.command, .option])
@@ -195,6 +204,10 @@ enum MainMenu {
         add(m, L("Table…"), #selector(DocumentWindowController.showInsertTable(_:)))
         add(m, L("Picture…"), Selector(("insertImageFromFile:")))
         add(m, L("Link…"), Selector(("insertLinkFromPanel:")), "k")
+        m.addItem(.separator())
+        add(m, L("Insert or Update Table of Contents"), #selector(DocumentWindowController.insertOrUpdateContents(_:)))
+        add(m, L("Footnote"), #selector(DocumentWindowController.insertNote(_:)), tag: 0)
+        add(m, L("Endnote"), #selector(DocumentWindowController.insertNote(_:)), tag: 1)
         m.addItem(.separator())
         add(m, L("Date"), Selector(("insertDate:")))
         add(m, L("Hebrew Date"), Selector(("insertHebrewDate:")))
@@ -285,6 +298,17 @@ enum MainMenu {
             add(styles, L(style.displayName), #selector(DocumentWindowController.applyBuiltInStyleFromSender(_:)),
                 keyEquivalent.0, keyEquivalent.1, represented: style.id)
         }
+        styles.addItem(.separator())
+        let save = submenu(styles, L("Save Character Style"))
+        let apply = submenu(styles, L("Apply Character Style"))
+        for (index, title) in [L("Style 1"), L("Style 2"), L("Style 3")].enumerated() {
+            add(save, title, Selector(("saveCharacterStyle:")), tag: index)
+            add(apply, title, Selector(("applyCharacterStyle:")), tag: index)
+        }
+        let picture = submenu(m, L("Position Image"))
+        for (index, title) in [L("Align Left"), L("Center"), L("Align Right")].enumerated() {
+            add(picture, title, Selector(("positionImage:")), tag: index)
+        }
         add(m, L("Clear Formatting"), #selector(EditorTextView.clearFormatting(_:)))
         m.addItem(.separator())
         add(m, L("Copy Style"), #selector(NSTextView.copyFont(_:)), "c", [.command, .option])
@@ -324,8 +348,31 @@ enum MainMenu {
         add(delete, L("Columns"), Selector(("deleteTableColumns:")))
         add(delete, L("Table"), Selector(("deleteTable:")))
         m.addItem(.separator())
+        add(m, L("Widen Column"), Selector(("widenTableColumn:")))
+        add(m, L("Narrow Column"), Selector(("narrowTableColumn:")))
+        add(m, L("Distribute Columns Evenly"), Selector(("distributeTableColumns:")))
+        m.addItem(.separator())
         add(m, L("Borders"), Selector(("toggleTableBorders:")))
         add(m, L("Table Properties…"), #selector(NSTextView.orderFrontTablePanel(_:)))
+    }
+
+    // MARK: Review
+
+    static func buildReviewMenu(_ main: NSMenu) {
+        let m = submenu(main, L("Review"))
+        add(m, L("Track Changes"), #selector(DocumentWindowController.startTracking(_:)))
+        add(m, L("Review Changes…"), #selector(DocumentWindowController.reviewChanges(_:)))
+        m.addItem(.separator())
+        add(m, L("Add Comment"), #selector(DocumentWindowController.addComment(_:)))
+        add(m, L("Comments"), #selector(DocumentWindowController.showComments(_:)))
+        m.addItem(.separator())
+        add(m, L("Create Text Checkpoint"), #selector(DocumentWindowController.checkpoint(_:)))
+        add(m, L("Compare Checkpoint"), #selector(DocumentWindowController.reviewHistory(_:)))
+        add(m, L("Compare Document…"), #selector(DocumentWindowController.compareDocument(_:)))
+        m.addItem(.separator())
+        add(m, L("Comments and checkpoints expire on close unless saved separately."), nil).isEnabled = false
+        add(m, L("Save Review Separately…"), #selector(DocumentWindowController.saveReview(_:)))
+        add(m, L("Import Review…"), #selector(DocumentWindowController.loadReview(_:)))
     }
 
     // MARK: Tools

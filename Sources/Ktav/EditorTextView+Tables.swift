@@ -285,7 +285,7 @@ extension EditorTextView {
                 block.setWidth(0.5, type: .absoluteValueType, for: .border)
                 block.setBorderColor(.black)
             }
-        }, actionName: L("Borders"), caret: nil, selection: selection)
+        }, keepsRowSplits: true, actionName: L("Borders"), caret: nil, selection: selection)
     }
 
     static func hasBorders(_ info: TableInfo) -> Bool {

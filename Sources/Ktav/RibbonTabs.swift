@@ -663,6 +663,23 @@ extension RibbonView {
         return m
     }
 
+    // MARK: - References
+
+    func buildReferences(_ tab: RibbonTab) {
+        let contents = button(.large, .push, L("Table of Contents"), .symbol("list.bullet.rectangle", "≣", accent: true), "insertOrUpdateContents:",
+                              tip: RibbonTip(L("Table of Contents"), nil, L("Build a table of contents from your headings, or update the one in the document.")))
+        let toc = group(L("Table of Contents"), icon: contents.icon, contents)
+
+        let footnote = button(.large, .push, L("Footnote"), .text("ab¹", WordTheme.font(19)), "insertNote:", tag: 0,
+                              tip: RibbonTip(L("Footnote"), nil, L("Add a note about the selected text, numbered 1, 2, 3.")))
+        let endnote = button(.small, .push, L("Endnote"), .symbol("text.append", "ⁱ"), "insertNote:", tag: 1,
+                             tip: RibbonTip(L("Endnote"), nil, L("Add a note that is collected at the end of the document.")))
+        let show = button(.small, .push, L("Notes"), .symbol("sidebar.left", "☰", mirrors: true), "showNotes:",
+                          tip: RibbonTip(L("Notes"), nil, L("List the document's notes beside the pages.")))
+        let notes = group(L("Footnotes"), icon: footnote.icon, hstack([footnote, vstack([endnote, show])], spacing: 4))
+        tab.reductions = [(notes, .collapsed), (toc, .collapsed)]
+    }
+
     // MARK: - Review
 
     func buildReview(_ tab: RibbonTab) {
@@ -681,7 +698,36 @@ extension RibbonView {
                           tip: RibbonTip(L("Stop Reading"), nil, L("Stop reading aloud.")))
         let speech = group(L("Speech"), icon: read.icon, hstack([read, stop]))
 
-        tab.reductions = [(proofing, .compact), (speech, .collapsed), (proofing, .collapsed)]
+        let addNote = button(.large, .push, L("Add Comment"), .symbol("plus.bubble", "✎", accent: true), "addComment:",
+                             tip: RibbonTip(L("Add Comment"), nil, L("Comment on the selected text. Comments aren't saved in the document.")))
+        let list = button(.large, .push, L("Comments"), .symbol("text.bubble", "❝"), "showComments:",
+                          tip: RibbonTip(L("Comments"), nil, L("Read, resolve and find comments.")))
+        let comments = group(L("Comments"), icon: list.icon, hstack([addNote, list]))
+
+        let track = button(.large, .toggle, L("Track Changes"), .symbol("pencil.and.outline", "✎", accent: true), "startTracking:",
+                           tip: RibbonTip(L("Track Changes"), nil, L("Remember the text as it is now, to review what changes from here.")),
+                           stateFromValidation: true)
+        let review = button(.large, .push, L("Review Changes…"), .symbol("checklist", "☑"), "reviewChanges:",
+                            tip: RibbonTip(L("Review Changes…"), nil, L("Compare with the remembered text, then accept or reject all changes.")))
+        let tracking = group(L("Tracked Changes"), icon: track.icon, hstack([track, review]))
+
+        let compareButton = button(.large, .menu, L("Compare"), .symbol("doc.on.doc", "⧉", accent: true), nil,
+                                   tip: RibbonTip(L("Compare"), nil, L("Compare the text with a checkpoint or with another document.")),
+                                   validate: "compareDocument:", menu: { [weak self] in
+                                       guard let self else { return nil }
+                                       let m = NSMenu()
+                                       m.addItem(self.menuItem(L("Create Text Checkpoint"), "checkpoint:"))
+                                       m.addItem(self.menuItem(L("Compare Checkpoint"), "reviewHistory:"))
+                                       m.addItem(self.menuItem(L("Compare Document…"), "compareDocument:"))
+                                       m.addItem(.separator())
+                                       m.addItem(self.menuItem(L("Save Review Separately…"), "saveReview:"))
+                                       m.addItem(self.menuItem(L("Import Review…"), "loadReview:"))
+                                       return m
+                                   })
+        let compare = group(L("Compare"), icon: compareButton.icon, compareButton)
+
+        tab.reductions = [(proofing, .compact), (speech, .collapsed), (compare, .collapsed), (proofing, .collapsed),
+                          (comments, .collapsed), (tracking, .collapsed)]
     }
 
     // MARK: - View
@@ -699,7 +745,9 @@ extension RibbonView {
         let marks = checkbox(L("Formatting Marks"), "toggleFormattingMarks:",
                              tip: RibbonTip(L("Formatting Marks"), "⌘8", L("Show paragraph marks and other hidden formatting symbols.")).plainText)
         let status = checkbox(L("Status Bar"), "toggleStatusBar:", tip: L("Show the status bar at the bottom of the window."))
-        let show = group(L("Show"), icon: .symbol("eye", "◉"), vstack([ruler, marks, status], spacing: 3))
+        let sidebar = checkbox(L("Navigation Sidebar"), "toggleNavigation:",
+                               tip: L("Show headings, search and notes beside the pages."))
+        let show = group(L("Show"), icon: .symbol("eye", "◉"), hstack([vstack([ruler, marks, status], spacing: 3), sidebar], spacing: 8))
 
         let zoom = button(.large, .menu, L("Zoom"), .symbol("magnifyingglass", "⌕", accent: true), nil,
                           tip: RibbonTip(L("Zoom"), nil, L("Choose the zoom level of the document.")),
@@ -750,12 +798,20 @@ extension RibbonView {
                            tip: RibbonTip(L("Insert Columns to the Right"), nil, L("Add a new column directly to the right of the current column.")))
         let rows = group(L("Rows & Columns"), icon: Icons.table, hstack([delete, above, below, vstack([left, right])], spacing: 2))
 
+        let wider = button(.small, .push, L("Widen Column"), .symbol("arrow.left.and.right", "↔"), "widenTableColumn:",
+                           tip: RibbonTip(L("Widen Column"), nil, L("Make the current column wider and its neighbor narrower.")))
+        let narrower = button(.small, .push, L("Narrow Column"), .symbol("arrow.right.and.line.vertical.and.arrow.left", "⇥"), "narrowTableColumn:",
+                              tip: RibbonTip(L("Narrow Column"), nil, L("Make the current column narrower and its neighbor wider.")))
+        let distribute = button(.small, .push, L("Distribute Columns Evenly"), .symbol("rectangle.split.3x1", "▥"), "distributeTableColumns:",
+                                tip: RibbonTip(L("Distribute Columns Evenly"), nil, L("Make all columns the same width.")))
+        let widths = group(L("Cell Size"), icon: distribute.icon, vstack([wider, narrower, distribute]))
+
         let borders = button(.large, .toggle, L("Borders"), Icons.tableBorders, "toggleTableBorders:",
                              tip: RibbonTip(L("Borders"), nil, L("Show or hide the borders of the table.")), stateFromValidation: true)
         let properties = button(.large, .push, L("Properties"), .symbol("slider.horizontal.3", "⚙"), "orderFrontTablePanel:",
                                 tip: RibbonTip(L("Table Properties"), nil, L("Change borders, colors and cell sizes of the table.")))
         let table = group(L("Table"), icon: Icons.tableBorders, hstack([borders, properties]))
-        tab.reductions = [(table, .collapsed), (rows, .collapsed)]
+        tab.reductions = [(widths, .collapsed), (table, .collapsed), (rows, .collapsed)]
     }
 
     // MARK: - Contextual: Header & Footer

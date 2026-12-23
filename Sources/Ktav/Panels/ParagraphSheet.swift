@@ -216,6 +216,8 @@ final class ParagraphSheet: SheetController {
         s.endIndent = value(after, original: original.endIndent, scale: toPoints)
         s.special = ParagraphSettings.Special(rawValue: special.indexOfSelectedItem) ?? .none
         s.specialBy = s.special == .none ? 0 : value(by, original: original.specialBy, scale: toPoints)
+        // A hanging indent needs room to hang in: the text starts at least that far in, as in Word.
+        if s.special == .hanging, s.startIndent < s.specialBy { s.startIndent = s.specialBy }
         s.spaceBefore = value(spaceBefore, original: original.spaceBefore, scale: { $0 })
         s.spaceAfter = value(spaceAfter, original: original.spaceAfter, scale: { $0 })
         s.lineRule = selectedLineRule

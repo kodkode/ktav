@@ -873,8 +873,22 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     /// Links to bookmarks (a table of contents…) select their target; web links open as usual.
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
-        guard let name = Self.bookmarkName(link: link, storage: textView.textStorage, at: charIndex) else { return false }
-        return revealBookmark(name)
+        if let name = Self.bookmarkName(link: link, storage: textView.textStorage, at: charIndex) { return revealBookmark(name) }
+        guard let url = link as? URL ?? (link as? String).flatMap({ URL(string: $0) }), !Self.opensWithoutAsking(url) else { return false }
+        // A document from somewhere else can link to an app or a file on this Mac.
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Open this link?")
+        alert.informativeText = L("It doesn't lead to a website or an email address. Open it only if you trust this document.") + "\n\n" + url.absoluteString
+        alert.addButton(withTitle: L("Cancel"))
+        alert.addButton(withTitle: L("Open"))
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(url) }
+        return true
+    }
+
+    /// Web and email links open on a click; anything else (file:, other apps' schemes) asks first.
+    static func opensWithoutAsking(_ url: URL) -> Bool {
+        ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
