@@ -209,7 +209,7 @@ final class DocumentOutlineTests: DocumentToolsTestCase {
         let many = (1...70).flatMap { [paragraph("Chapter \($0)", "Heading1"), paragraph("Body")] }
         setParagraphs(many)
         updateContents()
-        let engine = document.makePrintEngine()
+        let engine = try document.makePrintEngine()
         defer { engine.detach() }
         let lm = engine.layoutManager
         let listed = contentsText.split(separator: "\n").map { $0.split(separator: "\t").last.map(String.init) ?? "" }

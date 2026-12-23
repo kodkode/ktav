@@ -51,8 +51,9 @@ public struct DocxInfo: Equatable, Sendable {
     /// Things the file contains that Ktav's import would drop.
     public var features: [DocxFeature] = []
 
-    /// The file was last saved by Ktav, so opening and saving it loses nothing.
-    public var writtenByKtav: Bool { application?.hasPrefix("Ktav") ?? false }
+    /// The file says that Ktav saved it last. Informational: anyone can write that, so it is no
+    /// proof that opening and saving the file loses nothing (`features` tells).
+    public var writtenByKtav: Bool { application == DocxWriter.applicationName }
 }
 
 public enum DocxInspector {
@@ -87,7 +88,7 @@ public enum DocxInspector {
         if let custom = part("custom-properties", in: rootRels, else: "docProps/custom.xml"),
            let json = PropertiesParser.parse(custom).properties[DocxWriter.headerFooterProperty],
            let settings = try? JSONDecoder().decode(HeaderFooterSettings.self, from: Data(json.utf8)) {
-            info.headerFooter = settings
+            info.headerFooter = settings.validatedForDocument
         }
         if let styles = part("styles", in: rels, else: "word/styles.xml") {
             let defaults = defaultFont(inStyles: String(decoding: styles, as: UTF8.self))
@@ -162,18 +163,25 @@ public enum DocxInspector {
     }
 }
 
-/// Reads `<Application>` (app.xml) and named `<property>` values (custom.xml).
+/// Reads `<Application>` (app.xml) and named `<property>` values (custom.xml). Nothing comes from
+/// a part that is malformed, has a document type declaration or is larger than any real one.
 final class PropertiesParser: NSObject, XMLParserDelegate {
     var application: String?
     var properties: [String: String] = [:]
     private var currentProperty: String?
     private var text = ""
 
+    static let maximumSize = 1 << 20
+
     static func parse(_ data: Data) -> PropertiesParser {
+        guard data.count <= maximumSize else { return PropertiesParser() }
+        let data = XMLDOMBuilder.sanitized(data)
+        guard !XMLDOMBuilder.hasDocumentType(data) else { return PropertiesParser() }
         let delegate = PropertiesParser()
-        let parser = XMLParser(data: XMLDOMBuilder.sanitized(data))
+        let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
         parser.delegate = delegate
-        _ = parser.parse()
+        guard parser.parse() else { return PropertiesParser() }
         return delegate
     }
 

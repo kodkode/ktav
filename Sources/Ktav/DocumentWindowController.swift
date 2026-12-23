@@ -30,9 +30,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     private(set) lazy var navigation = NavigationSidebar(controller: self)
     private var band: ChromeBandView!
     private var documentTop: NSLayoutConstraint!
-    private var statsWorkItem: DispatchWorkItem?
-    /// Incremented for every statistics run: a result that arrives after a newer run started is dropped.
-    private var statsGeneration = 0
+    private var statsTask: Task<Void, Never>?
     private var refreshScheduled = false
 
     static let zoomSteps: [CGFloat] = [0.5, 0.67, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
@@ -184,8 +182,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     }
 
     func windowWillClose(_ notification: Notification) {
-        statsWorkItem?.cancel()
-        statsGeneration += 1
+        statsTask?.cancel()
         navigation.cancelReload()
         NotificationCenter.default.removeObserver(self)
         ribbon.endPeek()
@@ -314,27 +311,19 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     }
 
     /// Word and character counts for the status bar. Counting walks the whole document, so it runs
-    /// on a background queue over a snapshot of the text (long documents would otherwise freeze
+    /// in the background, stopping when the text changes again, over a snapshot of the text (long documents would otherwise freeze
     /// the window after every pause in typing and every time it becomes key).
     func scheduleStats(delay: TimeInterval = 0.4) {
-        statsWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.statsGeneration += 1
-            let generation = self.statsGeneration
+        statsTask?.cancel()
+        statsTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
             // Bridging the text storage's mutable backing string to a Swift String copies it: an
             // immutable snapshot that later edits on the main thread don't touch.
             let text: String = self.engine.textStorage.string
-            DispatchQueue.global(qos: .utility).async {
-                let stats = DocumentStats.compute(text)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, generation == self.statsGeneration else { return }
-                    self.statusBar.updateStats(stats)
-                }
-            }
+            guard let stats = await DocumentStats.computeInBackground(text), !Task.isCancelled else { return }
+            self.statusBar.updateStats(stats)
         }
-        statsWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     @objc private func themeChanged(_ note: Notification) {

@@ -86,9 +86,9 @@ enum Inflate {
     }()
 
     /// Decompresses raw DEFLATE data. `expectedSize` (from the ZIP directory) caps the output;
-    /// without one (0) `ZipReader.maxEntrySize` does.
+    /// without one (0) `ZipReader.maximumEntrySize` does.
     static func decompress(_ data: Data, expectedSize: Int) -> Data? {
-        let limit = expectedSize > 0 ? expectedSize : ZipReader.maxEntrySize
+        let limit = expectedSize > 0 ? expectedSize : ZipReader.maximumEntrySize
         var s = State([UInt8](data), expected: expectedSize)
         do {
             var last = 0

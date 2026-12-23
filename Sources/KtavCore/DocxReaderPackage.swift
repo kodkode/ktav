@@ -29,7 +29,10 @@ struct DocxPackage {
         self.zip = zip
         var lower: [String: String] = [:]
         // Case-insensitive, and tolerant of archivers that store "word\document.xml".
-        for name in zip.names { lower[name.replacingOccurrences(of: "\\", with: "/").lowercased()] = name }
+        for name in zip.names.sorted() {
+            let key = name.replacingOccurrences(of: "\\", with: "/").lowercased()
+            if lower[key] == nil { lower[key] = name }   // names that differ only by case: always the same one
+        }
         lowercasedNames = lower
     }
 

@@ -115,8 +115,6 @@
 "Insert Table" = "הוספת טבלה";
 "Insert link" = "הוסף קישור";
 "Interface language:" = "שפת ממשק:";
-"It was created by another app, and saving it in Ktav may change some of its formatting." = "המסמך נוצר ביישום אחר, ושמירתו ב״כתב״ עלולה לשנות חלק מהעיצוב שלו.";
-"It was created by another app. Saving it in Ktav will remove: %@." = "המסמך נוצר ביישום אחר. שמירתו ב״כתב״ תסיר: %@.";
 "Italic" = "נטוי";
 "Jump to Selection" = "קפוץ לבחירה";
 "Justify" = "יישור לשני הצדדים";
@@ -717,3 +715,9 @@
 "To:" = "אל:";
 "Apply Heading 1, 2 or 3 to your section titles and check that the document fits the page." = "החילו את הסגנון כותרת 1, 2 או 3 על כותרות הפרקים ובדקו שהתוכן מתאים לגודל העמוד.";
 "Endnotes" = "הערות סיום";
+"Part of this document is damaged and could not be read." = "חלק מהמסמך פגום ולא ניתן היה לקרוא אותו.";
+"Saving this document in Ktav may change some of its formatting." = "שמירת המסמך ב״כתב״ עלולה לשנות חלק מהעיצוב שלו.";
+"Saving this document in Ktav may remove: %@." = "שמירת המסמך ב״כתב״ עלולה להסיר: %@.";
+"Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "חלק מהתוכן אינו נכנס לעמוד. יש לבדוק את המרווח בין השורות, את גדלי התמונות ואת שולי העמוד לפני הדפסה או ייצוא.";
+"The document could not be safely saved within the supported archive limits." = "לא ניתן לשמור את המסמך בבטחה במסגרת מגבלות הקובץ הנתמכות.";
+"This document is damaged, unsupported, or exceeds the safe size limit." = "המסמך פגום, אינו נתמך או חורג ממגבלת הגודל הבטוחה.";

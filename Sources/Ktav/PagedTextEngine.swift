@@ -103,6 +103,11 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
     }
 
     private var isRebuilding = false
+    /// Set by `detach()`: work scheduled before it must not touch the text or the window any more.
+    private var isDetached = false
+    /// The last `paginateFully()` placed all of the text inside its pages. False: some of it is on
+    /// no page or runs off the bottom of one, so printing would lose it.
+    private(set) var paginationComplete = false
     /// Text whose tables may have rows to split or join (see `TableRowSplitter`).
     private var rowSplitDirty: NSRange?
     private var rowSplitScheduled = false
@@ -172,7 +177,10 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         if interactive {
             formattingMarksObservation = layoutManager.observe(\.showsInvisibleCharacters, options: [.old, .new]) { [weak self] _, change in
                 guard change.oldValue != change.newValue else { return }
-                DispatchQueue.main.async { self?.formattingMarksDidChange() }
+                DispatchQueue.main.async {
+                    guard let self, !self.isDetached else { return }
+                    self.formattingMarksDidChange()
+                }
             }
         }
         rebuild()
@@ -180,7 +188,11 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     /// Detach from the shared text storage (call when the window closes).
     func detach() {
+        guard !isDetached else { return }
         endHeaderFooterEditing(focusBody: false)
+        isDetached = true
+        delegate = nil
+        layoutManager.delegate = nil
         formattingMarksObservation?.invalidate()
         formattingMarksObservation = nil
         NotificationCenter.default.removeObserver(self)
@@ -331,7 +343,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
     // MARK: Text views
 
     private func makeContainer(size: NSSize) -> NSTextContainer {
-        let container = NSTextContainer(size: size)
+        let container = PageTextContainer(size: size)
         container.widthTracksTextView = false
         container.heightTracksTextView = false
         container.lineFragmentPadding = 0
@@ -537,7 +549,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard !trimScheduled else { return }
         trimScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isDetached else { return }
             self.trimScheduled = false
             self.trimTrailingPages()
         }
@@ -561,11 +573,13 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
 
     /// Synchronous full pagination (used for printing and PDF export).
     func paginateFully() {
-        guard mode == .page else { return }
+        paginationComplete = false
+        guard mode == .page, !isDetached else { return }
         // Doesn't rely on the delegate: text laid out before (while it ignored callbacks) reports
         // no overflow again.
         var safety = 0
         while safety < 20_000, addPageIfLastPageOverflows() { safety += 1 }
+        if !interactive { moveCutOffTableRows() }
         let lm = layoutManager
         let total = lm.numberOfGlyphs
         var lastUsed = 0
@@ -574,6 +588,74 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
             lastUsed = i
         }
         setPageCount(pagesNeeded(lastUsedIndex: lastUsed))
+        paginationComplete = allTextFitsPages()
+    }
+
+    /// Moves table rows whose last line is cut off (a line taller than its first character's font)
+    /// to the next page, page by page. Only for printing: the limits would be out of date after an
+    /// edit. Rows that start their page stay: they can't fit any page.
+    private func moveCutOffTableRows() {
+        let lm = layoutManager
+        var i = 0
+        while i < lm.textContainers.count, i < 20_000 {
+            defer { i += 1 }
+            guard let container = lm.textContainers[i] as? PageTextContainer else { continue }
+            let glyphs = lm.glyphRange(for: container)
+            guard glyphs.length > 0, let line = cutOffLine(glyphs, height: container.size.height),
+                  let table = (textStorage.attribute(.paragraphStyle, at: line.character, effectiveRange: nil) as? NSParagraphStyle)?
+                      .textBlocks.first as? NSTextTableBlock else { continue }
+            let first = lm.characterIndexForGlyph(at: glyphs.location)
+            let start = (textStorage.attribute(.paragraphStyle, at: first, effectiveRange: nil) as? NSParagraphStyle)?
+                .textBlocks.first as? NSTextTableBlock
+            if let start, start.table === table.table, start.startingRow == table.startingRow { continue }
+            container.tableLimit = line.rect.minY
+            lm.textContainerChangedGeometry(container)
+            while addPageIfLastPageOverflows() {}
+        }
+    }
+
+    /// Every glyph is on a page, in order, and none is cut off at a page's bottom.
+    private func allTextFitsPages() -> Bool {
+        let lm = layoutManager
+        var covered = 0
+        for container in lm.textContainers {
+            let glyphs = lm.glyphRange(for: container)
+            guard glyphs.length > 0 else { continue }
+            guard glyphs.location == covered else { return false }
+            if cutOffLine(glyphs, height: container.size.height) != nil { return false }
+            covered = NSMaxRange(glyphs)
+        }
+        return covered == lm.numberOfGlyphs && lm.firstUnlaidCharacterIndex() >= textStorage.length
+    }
+
+    /// The first line of a page with glyphs that show below its bottom. TextKit places a line taller than the
+    /// page on a page of its own (most of a large font's line is still visible: only what the
+    /// glyphs really draw counts), and squeezes the end of a table row that can't be split into one
+    /// line at the page's bottom, whose glyphs have no position and aren't shown.
+    private func cutOffLine(_ glyphs: NSRange, height: CGFloat) -> (rect: NSRect, character: Int)? {
+        let lm = layoutManager
+        var cut: (rect: NSRect, character: Int)?
+        lm.enumerateLineFragments(forGlyphRange: glyphs) { [textStorage] rect, _, _, range, stop in
+            guard rect.maxY > height - 1 || rect.height < 1 else { return }
+            for g in range.location..<NSMaxRange(range) {
+                let c = lm.characterIndexForGlyph(at: g)
+                guard c < textStorage.length else { continue }
+                let property = lm.propertyForGlyph(at: g)
+                let isAttachment = textStorage.attribute(.attachment, at: c, effectiveRange: nil) != nil
+                guard isAttachment || property.isDisjoint(with: [.null, .controlCharacter, .elastic]) else { continue }
+                var bottom = rect.minY + lm.location(forGlyphAt: g).y
+                if !isAttachment, let font = textStorage.attribute(.font, at: c, effectiveRange: nil) as? NSFont {
+                    bottom -= font.boundingRect(forCGGlyph: lm.cgGlyph(at: g)).minY
+                }
+                let squeezed = !isAttachment && lm.notShownAttribute(forGlyphAt: g) && lm.location(forGlyphAt: g) == .zero
+                if rect.height < 1 || squeezed || bottom > height + 1 {
+                    cut = (rect, c)
+                    stop.pointee = true
+                    return
+                }
+            }
+        }
+        return cut
     }
 
     /// Lays out the last page and adds a page when text is left over. Returns true when there are
@@ -596,7 +678,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard interactive, !pageNotificationScheduled else { return }
         pageNotificationScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isDetached else { return }
             self.pageNotificationScheduled = false
             self.delegate?.engineDidChangePageCount(self)
         }
@@ -608,7 +690,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard !shrinkScheduled else { return }
         shrinkScheduled = true
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isDetached else { return }
             self.shrinkScheduled = false
             self.shrinkUnplaceableContent()
         }
@@ -660,7 +742,7 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
         guard interactive, !rowSplitScheduled else { return }
         rowSplitScheduled = true
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            guard let self else { return }
+            guard let self, !self.isDetached else { return }
             self.rowSplitScheduled = false
             self.splitTallTableRows()
         }
@@ -756,14 +838,15 @@ final class PagedTextEngine: NSObject, NSLayoutManagerDelegate, NSTextViewDelega
             : NSColor(calibratedWhite: 0.80, alpha: 1)
     }
 
-    /// Pages whose rectangles intersect `rect`.
+    /// Pages whose rectangles (with the gap below them) `rect` touches; none outside the canvas.
     func pageIndexes(in rect: NSRect) -> Range<Int> {
         guard mode == .page, pageCount > 0 else { return 0..<0 }
         let step = pageSize.height + pageGap
         guard step > 0, rect.height.isFinite, rect.minY.isFinite else { return 0..<pageCount }
-        let first = max(0, min(pageCount - 1, Int(floor(max(0, rect.minY - pageGap) / step))))
-        let last = max(0, min(pageCount - 1, Int(floor(max(0, rect.maxY - pageGap) / step))))
-        return first <= last ? first..<(last + 1) : 0..<0
+        let pages = CGFloat(pageCount)
+        let first = Int(floor(max(0, min(pages, (rect.minY - pageGap) / step))))
+        let end = Int(ceil(max(0, min(pages, (rect.maxY - pageGap) / step))))
+        return first < end ? first..<end : 0..<0
     }
 
     func drawCanvas(_ dirtyRect: NSRect) {

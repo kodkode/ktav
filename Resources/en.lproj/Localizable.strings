@@ -115,8 +115,6 @@
 "Insert Table" = "Insert Table";
 "Insert link" = "Insert link";
 "Interface language:" = "Interface language:";
-"It was created by another app, and saving it in Ktav may change some of its formatting." = "It was created by another app, and saving it in Ktav may change some of its formatting.";
-"It was created by another app. Saving it in Ktav will remove: %@." = "It was created by another app. Saving it in Ktav will remove: %@.";
 "Italic" = "Italic";
 "Jump to Selection" = "Jump to Selection";
 "Justify" = "Justify";
@@ -717,3 +715,9 @@
 "To:" = "To:";
 "Apply Heading 1, 2 or 3 to your section titles and check that the document fits the page." = "Apply Heading 1, 2 or 3 to your section titles and check that the document fits the page.";
 "Endnotes" = "Endnotes";
+"Part of this document is damaged and could not be read." = "Part of this document is damaged and could not be read.";
+"Saving this document in Ktav may change some of its formatting." = "Saving this document in Ktav may change some of its formatting.";
+"Saving this document in Ktav may remove: %@." = "Saving this document in Ktav may remove: %@.";
+"Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting." = "Some content does not fit on the page. Check line spacing, image sizes and page margins before printing or exporting.";
+"The document could not be safely saved within the supported archive limits." = "The document could not be safely saved within the supported archive limits.";
+"This document is damaged, unsupported, or exceeds the safe size limit." = "This document is damaged, unsupported, or exceeds the safe size limit.";
