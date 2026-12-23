@@ -132,6 +132,7 @@ final class NavigationSidebar: NSView, NSTableViewDataSource, NSTableViewDelegat
         tabs.selectedSegment = section.rawValue
         reload()
         if section == .search { window?.makeFirstResponder(query) }
+        controller?.refreshFormatting()   // the ribbon's checkbox
     }
 
     /// The text changed: refresh once typing pauses, only while the pane is open.

@@ -799,6 +799,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
             }
             navigation.cancelReload()
             navigation.isHidden = true
+            refreshFormatting()   // the ribbon's checkbox
         }
     }
 
