@@ -214,7 +214,7 @@ extension EditorTextView {
             return isEditable
 
         default:
-            return nil
+            return validateExtraAction(action, item: item)
         }
     }
 }
