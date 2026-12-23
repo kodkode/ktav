@@ -357,7 +357,11 @@ enum HeaderFooterFields {
         if !keepComplexField { b.removeValue(forKey: .ktavComplexField) }
         guard b[.ktavField] != nil || b[.ktavNote] != nil || b[.ktavImageInfo] != nil else { return b }
         b.removeValue(forKey: .ktavField)
-        b.removeValue(forKey: .ktavNote)
+        if b.removeValue(forKey: .ktavNote) != nil {
+            // The number is a small superscript; the text after it isn't.
+            EditorTextView.applyScript(0, to: &b)
+            b.removeValue(forKey: .ktavCharacterStyle)
+        }
         b.removeValue(forKey: .ktavImageInfo)
         b.removeValue(forKey: .toolTip)
         return b

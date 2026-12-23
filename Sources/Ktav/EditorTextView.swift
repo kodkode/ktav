@@ -10,6 +10,10 @@ import UniformTypeIdentifiers
 final class EditorTextView: NSTextView {
 
     private var pendingDirectionShiftKey: UInt16?
+    /// Footnote and endnote numbering (see DocumentNotes.swift).
+    var notesNeedRenumbering = false
+    var isRenumberingNotes = false
+    private(set) var isPerformingDrop = false
     var settings: KtavSettings { .shared }
 
     var ktavLayoutManager: KtavLayoutManager? { layoutManager as? KtavLayoutManager }
@@ -372,7 +376,13 @@ final class EditorTextView: NSTextView {
     /// Backspace at the start of a list item removes it from the list first (Word).
     override func deleteBackward(_ sender: Any?) {
         if isEditable, !hasMarkedText(), selectedRanges.count == 1, selectedRange().length == 0, handleBackspace() { return }
+        if isEditable, !hasMarkedText() { selectNoteMarkForDeletion(before: true) }
         super.deleteBackward(sender)
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        if isEditable, !hasMarkedText() { selectNoteMarkForDeletion(before: false) }
+        super.deleteForward(sender)
     }
 
     /// Tab: at the start of a list item → next list level; in a table → next cell.
@@ -485,6 +495,7 @@ final class EditorTextView: NSTextView {
     /// marker is redrawn once layout has placed its line.
     override func didChangeText() {
         super.didChangeText()
+        renumberNotesIfNeeded()
         guard hasEmptyLastParagraph else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.selectedRange().location >= self.storageLength,
@@ -493,10 +504,26 @@ final class EditorTextView: NSTextView {
         }
     }
 
+    override func shouldChangeText(inRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        guard super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings) else { return false }
+        if replacementStrings != nil { noteMarksWillChange(in: affectedRanges) }
+        return true
+    }
+
+    /// Moving text by dragging is an insertion and a deletion: the notes are numbered after both,
+    /// so that the ranges AppKit works with stay valid in between.
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        isPerformingDrop = true
+        let done = super.performDragOperation(sender)
+        isPerformingDrop = false
+        renumberNotesIfNeeded()
+        return done
+    }
+
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         let length = textStorage?.length ?? 0
         let wasAtEnd = selectedRange().location >= length
-        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        super.setSelectedRanges(rangesKeepingNoteMarksWhole(ranges), affinity: affinity, stillSelecting: stillSelecting)
         if wasAtEnd != (selectedRange().location >= length) { ktavLayoutManager?.invalidateExtraLineMarker() }
     }
 
