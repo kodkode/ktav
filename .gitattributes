@@ -1,0 +1,2 @@
+# Localizable.strings files only ever grow by appended lines; merge both sides.
+*.strings merge=union
