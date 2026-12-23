@@ -425,7 +425,12 @@ final class DocumentNotesTests: DocumentToolsTestCase {
         editor.setSelectedRange(NSRange(location: 0, length: 4))
         editor.showNote(.endnote)
         pump(0.1)
-        XCTAssertNotNil(controller.window?.attachedSheet)
+        let window = try XCTUnwrap(controller.window?.attachedSheet)
+        window.contentView?.layoutSubtreeIfNeeded()
+        func find(_ v: NSView) -> NSTextView? { v as? NSTextView ?? v.subviews.lazy.compactMap(find).first }
+        let box = try XCTUnwrap(window.contentView.flatMap(find)), clip = try XCTUnwrap(box.enclosingScrollView?.contentView)
+        XCTAssertEqual(box.frame.width, clip.bounds.width, accuracy: 0.5, "the scroll bar covers the ends of the lines")
+        XCTAssertEqual(clip.bounds.minX, 0, accuracy: 0.5)
         controller.window?.attachedSheet.map { controller.window?.endSheet($0) }
         pump(0.1)
         let sheet = NoteSheet(editor: editor, kind: .endnote, existing: nil)

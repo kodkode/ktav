@@ -532,6 +532,8 @@ final class NoteSheet: SheetController, NSTextViewDelegate {
         // The page is white in Dark Mode too, and the note's text has the page's colours.
         scroll.appearance = NSAppearance(named: .aqua)
         scroll.documentView = textView
+        // As wide as the visible part: the scroll bar must not cover the ends of the lines.
+        textView.setFrameSize(NSSize(width: scroll.contentSize.width, height: textView.frame.height))
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
         scroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
