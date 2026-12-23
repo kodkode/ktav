@@ -53,10 +53,10 @@ with a table, a numbered list in Hebrew letters, and a header and page numbers.
 ## What's new in version 2
 
 - **Looks like Word.** A Word-blue title bar with the Quick Access Toolbar (Save, Undo, Redo,
-  Print), the document name and a search box; ribbon tabs **Home, Insert, Layout, Review, View**
-  with Word's groups, big buttons, galleries and ScreenTips; contextual **Table** and
-  **Header & Footer** tabs; a Word-style ruler; and a status bar with page, word count, view
-  buttons and a zoom slider. Settings ▸ Office theme switches between *Colorful* (blue) and
+  Print), the document name and a search box; ribbon tabs **Home, Insert, Layout, References,
+  Review, View** with Word's groups, big buttons, galleries and ScreenTips; contextual **Table** and
+  **Header & Footer** tabs; a Word-style ruler; and a status bar with page, word and character
+  counts, view buttons and a zoom slider. Settings ▸ Office theme switches between *Colorful* (blue) and
   *Light gray*. Dark mode is supported, and the page stays white.
 - **Word documents open faithfully.** Ktav now reads .docx files itself instead of using Apple's
   importer. Kept: Word styles, real numbered and bulleted lists (multilevel, Hebrew numbering),
@@ -76,6 +76,14 @@ with a table, a numbered list in Hebrew letters, and a header and page numbers.
   rows/columns insert and delete, Tab to move between cells, and Blank Page.
 - **Headers and footers in place**: double-click the top or bottom of a page (or Insert ▸
   Header / Footer) to edit them right on the page, and Insert ▸ Page Number to add page numbers.
+- **A navigation sidebar** (View ▸ Navigation Sidebar): the document's headings, search and
+  replace with a list of matches, and its notes, beside the pages.
+- **References**: insert and edit footnotes and endnotes, and build a table of contents from your
+  headings. Choosing *Table of Contents* again updates it.
+- **Review**: comments, tracking and comparing changes, and text checkpoints (see *Good to know*).
+- **Templates**: File ▸ Template Gallery has a project report, meeting notes and a formal letter.
+- **Safer files**: damaged or oversized files are refused with a message instead of being opened
+  halfway, and Ktav doesn't print or export a PDF if some of the text wouldn't fit on its pages.
 - **A new icon.**
 
 ## Features
@@ -85,7 +93,8 @@ font), sizes, bold, italic, underline, strikethrough, superscript and subscript,
 highlight colours, Change Case, Clear All Formatting, Format Painter, alignment, indents, line and
 paragraph spacing, the Paragraph dialog, Word's styles (Normal, No Spacing, Heading 1–3, Title,
 Subtitle, Quote, Emphasis, Strong…), bullets and numbering (1. a. i., 1) a) , I. A., legal 1.1.1,
-**Hebrew numbering א. ב. ג.**), a ruler with indent markers and tab stops, unlimited undo.
+**Hebrew numbering א. ב. ג.**), three character styles of your own (Format ▸ Styles), a ruler with
+indent markers and tab stops, unlimited undo.
 
 **Hebrew and right-to-left**
 - Each paragraph flows right-to-left or left-to-right, and mixed Hebrew/English sentences reorder
@@ -108,11 +117,16 @@ Subtitle, Quote, Emphasis, Strong…), bullets and numbering (1. a. i., 1) a) , 
 or custom), page breaks (⌘↩), blank pages, headers and footers edited in place, page numbers,
 different first page, zoom (slider, pinch, One Page, Page Width).
 
-**Insert**: tables (pick the size from a grid), pictures, links (⌘K), dates, symbols, niqqud,
-emoji, headers, footers and page numbers.
+**Insert**: tables (pick the size from a grid; widen, narrow or even out the columns), pictures
+(placed left, center or right), links (⌘K), dates, symbols, niqqud, emoji, headers, footers and page
+numbers.
+
+**References**: table of contents, footnotes, endnotes and the notes list.
 
 **Review**: spell check (macOS dictionaries), find and replace with regular expressions, the
-title-bar search box, word count with a Hebrew/English breakdown, read aloud.
+title-bar search box, search and replace in the sidebar, word count with a Hebrew/English breakdown,
+read aloud, comments, tracked changes (accept or reject them all together), checkpoints, and
+comparing with a checkpoint or another document.
 
 **Files**: `.docx`, `.doc`, `.odt`, `.rtf`, `.rtfd`, `.html`, `.txt`, plus **Export as PDF**
 (⇧⌘E) and printing. Autosave, version history (File ▸ Revert To), window tabs and dark mode.
@@ -136,6 +150,7 @@ Version 2 uses Word for Mac's shortcuts where they differ from version 1.
 | Page break / line break | ⌘↩ / ⇧↩ |
 | Insert link | ⌘K |
 | Search box / Find and replace | ⌘F / ⌥⌘F |
+| Search in the sidebar | ⇧⌘F |
 | Show formatting marks | ⌘8 |
 | Ruler / collapse the ribbon | ⌃⌘R / ⌥⌘R |
 | Print Layout / Draft | ⌥⌘P / ⌥⌘N |
@@ -155,13 +170,18 @@ Version 2 uses Word for Mac's shortcuts where they differ from version 1.
   Spelling, choose *Automatic by Language*, and make sure Hebrew is available there.
 - **Smart quotes are off by default**, so `"` and `'` don't get replaced, which matters when you
   type ״ and ׳ substitutes. You can turn them on in Settings.
+- **Comments, tracked changes and checkpoints made in Ktav are not saved in the document**, so nothing
+  private is sent along with it. They last until you close the document. To keep them, choose
+  Review ▸ Save Review Separately…, and load that file again later. It contains your comments and
+  earlier versions of the text.
 - **What Ktav can't keep yet** when it saves a Word document: comments, tracked changes (insertions
   are accepted and deletions dropped), text boxes (their text becomes ordinary paragraphs),
   equations (kept as plain text), shapes, charts or SmartArt without a picture, and embedded
   objects such as Excel tables (kept as their picture). Ktav asks before saving over a document
-  that has any of them. Fields such as a table of contents, cross-references or dates are shown
-  as Word last updated them and still work in Word. Floating pictures are shown in line with the
-  text, footnotes appear as numbered marks (the note text is in the tooltip and is saved), and a
+  that has any of them. Fields such as cross-references or dates are shown as Word last updated
+  them and still work in Word; Ktav can update a table of contents. Floating pictures are shown in line with the
+  text, footnotes appear as numbered marks (the note text is in the sidebar and the tooltip, and is
+  printed and exported after the document's text, not at the foot of each page), and a
   document with several page setups is shown with the last section's page size and headers;
   changing them also changes the earlier sections that were the same.
 - **.doc, .odt and web pages** are still opened with Apple's importer, which drops headers,
@@ -200,6 +220,11 @@ Sources/Ktav/               AppKit application
   KtavLayoutManager.swift    draws list markers         PagedTextEngine.swift  pages, headers/footers
   HeaderFooterContent / HeaderFooterEditor   rich headers and footers, in-place editing
   DocumentWindowController   window, chrome, zoom       TitleBar / Ribbon* / RulerView / StatusBarView / WordTheme
+  NavigationSidebar / DocumentSearch   headings, search and replace, notes beside the pages
+  DocumentNotes / DocumentOutline      footnotes and endnotes; headings and table of contents
+  Review.swift               comments, tracked changes, checkpoints, comparison
+  DocumentTemplates / TemplateGallery / SavedCharacterStyles / ImagePositioning
+  PageTextContainer.swift    keeps table rows from being cut off at a page's end
   MainMenu.swift             menu bar                   Panels/  page setup, paragraph, header & footer, table, settings
 Resources/                 Info.plist, en/he localisations, app icon (dev/icon/make_icon.py draws it)
 docs/ARCHITECTURE.md       data flow, editor attributes, the ribbon/editor action contract

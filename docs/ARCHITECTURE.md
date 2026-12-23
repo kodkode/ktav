@@ -135,6 +135,10 @@ the control's selected item), *tag* = `tag`.
 | `insertPageBreak:` `insertBlankPage:` `insertDate:` `insertHebrewDate:` `insertImageFromFile:` `insertLinkFromPanel:` | – | insert |
 | `insertSymbolFromSender:` | represented `String` | insert a character |
 | `insertTableRowAbove:` `insertTableRowBelow:` `insertTableColumnLeft:` `insertTableColumnRight:` `deleteTableRows:` `deleteTableColumns:` `deleteTable:` `toggleTableBorders:` | – | table editing (enabled inside a table) |
+| `widenTableColumn:` `narrowTableColumn:` `distributeTableColumns:` | – | column widths; the table keeps its width |
+| `positionImage:` | tag 0 left, 1 center, 2 right | place the selected picture in a paragraph of its own |
+| `saveCharacterStyle:` `applyCharacterStyle:` | tag = slot 0–2 | the user's own character styles (user defaults) |
+| `setNote(kind:text:range:)` `showNote(_:existing:)` | methods | insert or edit a footnote/endnote; notes are renumbered in the same undo step |
 | `insertTable(rows:columns:)` | method | insert a table |
 | `formattingState()` | method | current formatting for the ribbon |
 
@@ -149,7 +153,7 @@ the control's selected item), *tag* = `tag`.
 | `insertPageNumberField:` `insertPageCountField:` | – | while editing a header/footer |
 | `toggleDifferentFirstPage:` | – | |
 | `showHeaderFooter:` | – | the classic header & footer sheet |
-| `exportAsPDF:` | – | |
+| `exportAsPDF:` | – | refused with a message when some text fits on no page (`makePrintEngine() throws`) |
 
 ### Implemented by DocumentWindowController (UI)
 `setViewModePage:` `setViewModeDraft:` `zoomIn:` `zoomOut:` `zoomActualSize:` `zoomFitWidth:`
@@ -157,6 +161,12 @@ the control's selected item), *tag* = `tag`.
 `showPageSetup:` `setPaperSize:` (tag) `setPageOrientation:` (tag) `setMarginsPreset:` (tag)
 `showInsertTable:` `showWordCount:` `focusSearchField:` `zoomToPercent:` (tag = percent)
 `findNextMatch:` `findPreviousMatch:` (⌘G / ⇧⌘G: find bar if open, else the title-bar search box).
+`toggleNavigation:` `searchDocument:` `showNotes:` (`NavigationSidebar`), `insertNote:` (tag 0 footnote, 1 endnote),
+`insertOrUpdateContents:`, and the review commands in `Review.swift` (`startTracking:` `reviewChanges:`
+`addComment:` `showComments:` `checkpoint:` `reviewHistory:` `compareDocument:` `saveReview:` `loadReview:`).
+These work on the body text: use `bodyTextView` / `revealInBody(_:)`, not `engine.activeTextView`, which can be a header.
+`ReviewBook` lives in memory only and is never written into the document.
+`AppDelegate`: `showTemplateGallery:` `newFromTemplate:` (tag = `DocumentTemplate`).
 Ribbon controls go through `ribbonAction(_:)` (selector = identifier; tag/represented object on an NSMenuItem)
 and are enabled from `validateMenuItem:` of the responder that `resolveTarget(_:)` finds.
 
