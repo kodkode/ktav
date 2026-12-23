@@ -121,16 +121,20 @@ extension EditorTextView {
     /// paragraph break joins the paragraph the selection starts in, text after its last break joins
     /// the paragraph that follows the selection; both take that paragraph's formatting, so every
     /// paragraph keeps one set of paragraph attributes.
-    private func pasteKtavText(_ source: NSAttributedString, actionName: String? = L("Paste"),
-                               selectInserted: Bool = false) -> Bool {
+    @discardableResult
+    func pasteKtavText(_ source: NSAttributedString, actionName: String? = L("Paste"),
+                       selectInserted: Bool = false) -> Bool {
         guard let storage = textStorage, source.length > 0 else { return false }
         let target = rangeForUserTextChange
         guard target.location != NSNotFound else { return false }
         let range = clamped(target)
         let text = NSMutableAttributedString(attributedString: source)
         Self.cloneTextBlocks(in: text)
-        if !isBodyTextView {
+        if isBodyTextView {
+            DocumentNotes.prepareCopies(in: text, for: storage, at: range.location)
+        } else {
             Self.removePageBreaks(from: text)
+            DocumentNotes.removeNotes(from: text)
             guard text.length > 0 else { return true }
         }
 
@@ -168,6 +172,7 @@ extension EditorTextView {
         breakUndoCoalescing()
         guard shouldChangeText(in: range, replacementString: text.string) else { return true }
         storage.replaceCharacters(in: range, with: text)
+        if DocumentNotes.containsNotes(text, in: NSRange(location: 0, length: text.length)) { notesNeedRenumbering = true }
         didChangeText()
         if let actionName { undoManager?.setActionName(actionName) }
         // A drop leaves the dropped text selected; a paste puts the insertion point after it.

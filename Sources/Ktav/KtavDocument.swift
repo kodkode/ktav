@@ -692,7 +692,9 @@ final class KtavDocument: NSDocument {
                         originalContentsURL absoluteOriginalContentsURL: URL?) throws {
         let format = KtavFileFormat.from(typeName: typeName, url: url)
         // Table rows split at page ends are one row in the file.
-        let snapshot = TableRowSplitter.joined(NSAttributedString(attributedString: textStorage))
+        let joined = TableRowSplitter.joined(NSAttributedString(attributedString: textStorage))
+        // Only .docx holds notes; the other formats get them as text after the document.
+        let snapshot = format == .docx ? joined : DocumentNotes.flattened(joined, document: self)
 
         switch format {
         case .docx:
@@ -771,7 +773,8 @@ final class KtavDocument: NSDocument {
 
     /// An off-screen, fully paginated copy of the document for printing / PDF export.
     func makePrintEngine() -> PagedTextEngine {
-        let copy = NSTextStorage(attributedString: textStorage)
+        // Ktav shows the notes after the text, not at the foot of each page.
+        let copy = NSTextStorage(attributedString: DocumentNotes.flattened(textStorage, document: self))
         let engine = PagedTextEngine(textStorage: copy, geometry: geometry, headerFooter: HeaderFooterSettings(),
                                      bodyFontFamily: bodyFontFamily, bodyFontSize: bodyFontSize, interactive: false)
         engine.headerFooterContent = headerFooterContent.snapshot()
