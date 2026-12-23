@@ -58,6 +58,39 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(DocumentNotes.entries(in: document.textStorage).first?.text, "Keep")
     }
 
+    /// 2.0's note marks are plain numbers in the text: a search for "1" doesn't stop at them, and
+    /// they don't glue themselves to the word before.
+    func testNoteNumbersAreNotSearchText() throws {
+        setText("Chapter 1 and 1 more")
+        let editor = try XCTUnwrap(controller.engine.activeTextView)
+        editor.setNote(kind: .footnote, text: "Keep", range: NSRange(location: 7, length: 0))
+        let text = document.textStorage
+        XCTAssertEqual(text.string, "Chapter1 1 and 1 more")
+        XCTAssertEqual(DocumentSearch.matches("chapter", in: text, matchCase: false, whole: true).count, 1)
+        controller.searchDocument(nil)
+        controller.navigation.query.stringValue = "1"
+        controller.navigation.replacement.stringValue = "2"
+        controller.navigation.reload()
+        XCTAssertEqual(controller.navigation.titles.count, 2)
+        controller.navigation.replaceAll.performClick(nil)
+        XCTAssertEqual(text.string, "Chapter1 2 and 2 more")
+        XCTAssertEqual(DocumentNotes.entries(in: text).first?.text, "Keep")
+    }
+
+    /// No two commands share a shortcut (hidden alternates of one command aside).
+    func testMenuShortcutsAreUnique() {
+        func items(_ m: NSMenu) -> [NSMenuItem] { m.items + m.items.compactMap(\.submenu).flatMap(items) }
+        var seen: [String: String] = [:]
+        for item in items(MainMenu.build()) where !item.keyEquivalent.isEmpty {
+            var flags = item.keyEquivalentModifierMask.intersection([.command, .shift, .option, .control])
+            let key = item.keyEquivalent.lowercased()
+            if key != item.keyEquivalent { flags.insert(.shift) }
+            let id = "\(flags.rawValue) \(key)"
+            if let other = seen[id], other != item.title { XCTFail("\(item.title) and \(other) share a shortcut") }
+            seen[id] = item.title
+        }
+    }
+
     func testSidebarSectionsAndLayout() throws {
         let nav = controller.navigation
         let heading = document.styles.heading(1) ?? WordStyles.builtIn(bodyFont: "Arial", bodySize: 11).heading(1)

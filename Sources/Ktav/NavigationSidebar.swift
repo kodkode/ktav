@@ -193,7 +193,7 @@ final class NavigationSidebar: NSView, NSTableViewDataSource, NSTableViewDelegat
 
     private func liveMatches() -> [NSRange] {
         guard let text = controller?.engine.textStorage else { return [] }
-        return DocumentSearch.matches(query.stringValue, in: text, matchCase: matchCase.state == .on, whole: whole.state == .on)
+        return DocumentSearch.matches(query.stringValue, in: text, matchCase: matchCase.state == .on, whole: whole.state == .on, skippingNotes: true)
     }
 
     // MARK: - List

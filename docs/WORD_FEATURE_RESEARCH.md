@@ -19,10 +19,10 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | **Draw** | Ink and pen tools | ❌ |
 | **Design** | Themes, document formatting sets, watermark, page colour, page borders | ❌ (styles only) |
 | **Layout** | Margins, orientation, size, columns, breaks, line numbers, hyphenation, indent/spacing | **Layout** tab: Margins, Orientation, Size, Breaks, Indent and Spacing fields, Direction |
-| **References** | TOC, footnotes, citations, captions, index, table of authorities | ❌ (planned TOC) |
+| **References** | TOC, footnotes, citations, captions, index, table of authorities | **References** tab: contents, footnotes, endnotes, notes list |
 | **Mailings** | Envelopes, labels, mail merge | ❌ |
-| **Review** | Spelling, thesaurus, word count, translate, comments, track changes, compare, protect | **Review** tab: spelling, word count, find/replace, read aloud |
-| **View** | Read mode, print layout, web layout, outline, draft, ruler, gridlines, navigation pane, zoom, split, macros | **View** tab: Print Layout / Draft, ruler, formatting marks, zoom (100%, One Page, Page Width) |
+| **Review** | Spelling, thesaurus, word count, translate, comments, track changes, compare, protect | **Review** tab: spelling, word count, read aloud, comments, tracked changes, checkpoints, compare |
+| **View** | Read mode, print layout, web layout, outline, draft, ruler, gridlines, navigation pane, zoom, split, macros | **View** tab: Print Layout / Draft, ruler, formatting marks, navigation sidebar, zoom (100%, One Page, Page Width) |
 | Contextual tabs | Table Design / Layout, Header & Footer | **Table** and **Header & Footer** tabs appear when needed |
 
 ## 2. Core editing and formatting
@@ -78,9 +78,9 @@ Word (Microsoft 365, Word 2021/2024, Word for Mac 16.x) groups its functionality
 | Symbols | ✅ | ✅ | Niqqud palette, Hebrew punctuation, RLM/LRM marks, plus the macOS emoji & symbols viewer |
 | Shapes, SmartArt, charts, text boxes, WordArt | ✅ | ❌ | |
 | Equations | ✅ | ❌ | |
-| Footnotes / endnotes | ✅ | 🟡 | Kept and saved; shown as numbered marks with the note in a tooltip; new notes can't be added yet |
-| Table of contents | ✅ | 🟡 | A Word TOC is kept as text with working links and dot leaders; it can't be updated in Ktav |
-| Comments, track changes, compare | ✅ | ❌ | Ktav asks before saving over a document that has them |
+| Footnotes / endnotes | ✅ | 🟡 | Insert, edit and delete; numbered automatically; listed in the sidebar; printed after the document's text, not at the foot of each page |
+| Table of contents | ✅ | 🟡 | Built from the headings or updated on command, with links, dot leaders and page numbers; saved as a Word TOC field |
+| Comments, track changes, compare | ✅ | 🟡 | For the current session, or saved in a separate review file; accept or reject all together. Not written into the document. Word's own are not kept: Ktav asks before saving over a document that has them |
 | Mail merge, macros (VBA), add-ins | ✅ | ❌ | |
 | Real-time co-authoring / OneDrive | ✅ | ❌ | Files can live in iCloud Drive/Dropbox like any file |
 
